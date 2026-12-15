@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.ResourceAccessException;
+import ru.haritonenko.bookingservice.domain.service.BookingEventDeliveryService;
 import ru.haritonenko.bookingservice.kafka.outbox.config.BookingOutboxProperties;
 import ru.haritonenko.bookingservice.kafka.outbox.db.BookingOutboxEntity;
 import ru.haritonenko.bookingservice.kafka.outbox.db.repository.BookingOutboxRepository;
@@ -48,6 +50,7 @@ class BookingOutboxDispatcherTest {
     private final BookingOutboxRepository repository = mock(BookingOutboxRepository.class);
     private final KafkaBookingEventSender sender = mock(KafkaBookingEventSender.class);
     private final KafkaNotificationEventSender notificationSender = mock(KafkaNotificationEventSender.class);
+    private final BookingEventDeliveryService eventDeliveryService = mock(BookingEventDeliveryService.class);
     private final ObjectMapper objectMapper = mock(ObjectMapper.class);
     private final TransactionTemplate transactionTemplate = mock(TransactionTemplate.class);
     private final BookingOutboxProperties properties = new BookingOutboxProperties();
@@ -58,6 +61,7 @@ class BookingOutboxDispatcherTest {
                     repository,
                     sender,
                     notificationSender,
+                    eventDeliveryService,
                     objectMapper,
                     transactionTemplate,
                     properties,
@@ -140,6 +144,25 @@ class BookingOutboxDispatcherTest {
         assertEquals(OutboxStatus.NEW, outbox.getStatus());
         assertEquals(1, outbox.getAttempts());
         assertNotNull(outbox.getNextAttemptAt());
+    }
+
+    @Test
+    void shouldRetryHttpDeliveryWithoutSendingToKafka() {
+        BookingOutboxEntity outbox = outbox(0);
+        outbox.setEventKind(OutboxEventKind.BOOKING_HTTP);
+        BookingEvent<BookingPayload> bookingEvent = event();
+        when(repository.findById(outbox.getId())).thenReturn(Optional.of(outbox));
+        mockRead(outbox, bookingEvent);
+        doThrow(new ResourceAccessException("down")).doNothing()
+                .when(eventDeliveryService).deliverBookingEventOverHttp(bookingEvent);
+
+        dispatcher.sendOne(outbox.getId());
+        assertEquals(OutboxStatus.NEW, outbox.getStatus());
+        assertEquals(1, outbox.getAttempts());
+
+        dispatcher.sendOne(outbox.getId());
+        assertEquals(OutboxStatus.SENT, outbox.getStatus());
+        verify(sender, never()).sendEvent(any());
     }
 
     @Test

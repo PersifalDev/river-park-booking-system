@@ -33,7 +33,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(PaymentNotFoundException.class)
     public ResponseEntity<ErrorMessageResponse> handlePaymentNotFoundException(PaymentNotFoundException ex) {
-        log.warn("Payment not found", ex);
+        log.debug("Payment not found: {}", ex.getMessage());
         return buildErrorResponse(HttpStatus.NOT_FOUND, ex.getMessage(), ex.getClass().getSimpleName());
     }
 

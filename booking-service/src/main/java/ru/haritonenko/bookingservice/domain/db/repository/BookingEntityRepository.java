@@ -23,6 +23,9 @@ import java.util.UUID;
 @Repository
 public interface BookingEntityRepository extends JpaRepository<BookingEntity, UUID>, JpaSpecificationExecutor<BookingEntity> {
 
+    @Query(value = "select nextval('booking_code_sequence')", nativeQuery = true)
+    long nextBookingCodeSequence();
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select b from BookingEntity b where b.id = :id")
     Optional<BookingEntity> findByIdForUpdate(@Param("id") UUID id);

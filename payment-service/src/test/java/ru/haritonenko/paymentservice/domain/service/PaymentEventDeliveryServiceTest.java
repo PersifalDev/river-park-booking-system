@@ -25,7 +25,7 @@ class PaymentEventDeliveryServiceTest {
     private final NotificationServiceHttpClient notificationClient = mock(NotificationServiceHttpClient.class);
     private final PaymentEventDeliveryService service =
             new PaymentEventDeliveryService(properties, outboxService, bookingClient, notificationClient);
-    private final PaymentEvent<PaymentPayload> event = paymentEvent();
+    private final PaymentEvent<PaymentPayload> event = paymentEvent(PaymentEventType.PAYMENT_PENDING);
 
     @Test
     void shouldPersistToOutboxInAsyncMode() {
@@ -41,6 +41,7 @@ class PaymentEventDeliveryServiceTest {
     @Test
     void shouldCallDependentServicesInSyncMode() {
         properties.setWorkMode(WorkMode.SYNC);
+        var event = paymentEvent(PaymentEventType.PAYMENT_CONFIRMED);
 
         service.publish(event);
 
@@ -49,12 +50,22 @@ class PaymentEventDeliveryServiceTest {
         verify(outboxService, never()).save(event);
     }
 
-    private PaymentEvent<PaymentPayload> paymentEvent() {
+    @Test
+    void shouldNotifyWithoutCallingBookingForPendingPaymentInSyncMode() {
+        properties.setWorkMode(WorkMode.SYNC);
+
+        service.publish(event);
+
+        verify(bookingClient, never()).handlePaymentEvent(event);
+        verify(notificationClient).handlePaymentEvent(event);
+    }
+
+    private PaymentEvent<PaymentPayload> paymentEvent(PaymentEventType type) {
         UUID bookingId = UUID.randomUUID();
         UUID paymentId = UUID.randomUUID();
         return new PaymentEvent<>(
                 UUID.randomUUID(),
-                PaymentEventType.PAYMENT_PENDING,
+                type,
                 "payment-service",
                 bookingId.toString(),
                 OffsetDateTime.now(),

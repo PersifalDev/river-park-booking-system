@@ -9,5 +9,5 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "app.booking.code")
 public class BookingCodeProperties {
 
-    private int randomSuffixLength;
+    private int minSequenceWidth = 6;
 }

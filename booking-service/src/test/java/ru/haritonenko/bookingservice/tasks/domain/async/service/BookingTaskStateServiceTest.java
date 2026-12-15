@@ -114,9 +114,19 @@ class BookingTaskStateServiceTest {
         assertEquals(BookingStatus.FAILED, booking.getStatus());
         assertEquals("reason", booking.getCancellationReason());
         assertNull(booking.getHoldExpiresAt());
-        verify(eventDeliveryService).submitForDelivery(argThat((BookingEvent<BookingPayload> event) ->
+        verify(eventDeliveryService).submitTerminalFailureForDelivery(argThat((BookingEvent<BookingPayload> event) ->
                 event.eventType() == BookingEventType.BOOKING_FAILED
         ));
+    }
+
+    @Test
+    void missingBookingShouldNotPreventTerminalTaskStatus() {
+        UUID bookingId = UUID.randomUUID();
+        when(bookingRepository.findById(bookingId)).thenReturn(Optional.empty());
+
+        service.markBookingFailed(bookingId, "Retryable execution error");
+
+        verifyNoInteractions(eventDeliveryService, metrics);
     }
 
     @Test

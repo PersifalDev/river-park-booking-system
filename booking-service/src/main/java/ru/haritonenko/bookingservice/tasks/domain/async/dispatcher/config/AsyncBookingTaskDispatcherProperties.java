@@ -15,15 +15,18 @@ public class AsyncBookingTaskDispatcherProperties {
     private ExternalHttp externalHttp = new ExternalHttp();
     private Integer maxAttempts;
     private Duration retryDelay;
+    private Duration processingLease = Duration.ofSeconds(30);
     private Duration schedulerDelay;
     private Duration holdTtl;
     private Duration externalCallTimeout;
     private Integer initialAttempts;
+    private boolean researchRetryFirstAttempt;
     private Duration cleanupRetentionPeriod;
 
     @Getter
     @Setter
     public static class Dispatcher {
+        private boolean virtualThreadsEnabled;
         private Integer threadPoolSize;
         private Integer queueCapacity;
     }

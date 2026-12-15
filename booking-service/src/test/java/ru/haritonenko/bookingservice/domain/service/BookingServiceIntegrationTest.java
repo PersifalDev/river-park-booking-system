@@ -40,6 +40,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import java.util.stream.IntStream;
+import java.util.HashSet;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.verify;
@@ -49,6 +52,9 @@ class BookingServiceIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private BookingService bookingService;
+
+    @Autowired
+    private BookingCodeGenerator bookingCodeGenerator;
 
     @Autowired
     private BookingTaskStateService taskStateService;
@@ -113,7 +119,36 @@ class BookingServiceIntegrationTest extends AbstractIntegrationTest {
         assertEquals(created.id(), task.getBookingId());
         assertEquals(AsyncBookingTaskStatus.NEW, task.getStatus());
         assertEquals(ProcessingStep.VALIDATE_REQUEST, task.getProcessingStep());
+        var summary = taskRepository.summarizeByStatus().getFirst();
+        assertEquals(AsyncBookingTaskStatus.NEW, summary.getStatus());
+        assertEquals(1L, summary.getTotal());
         verify(taskDispatcher).dispatchTask(any());
+    }
+
+    @Test
+    void shouldNotReuseBookingCodeAfterTransactionRollback() {
+        String rolledBack = transactionTemplate.execute(status -> {
+            String code = bookingCodeGenerator.generate();
+            status.setRollbackOnly();
+            return code;
+        });
+        assertNotEquals(rolledBack, bookingCodeGenerator.generate());
+    }
+
+    @Test
+    void shouldAllocateUniqueCodesAcrossConcurrentDatabaseConnections() throws Exception {
+        try (var executor = Executors.newFixedThreadPool(8)) {
+            var calls = IntStream.range(0, 1000)
+                    .<java.util.concurrent.Callable<String>>mapToObj(i -> bookingCodeGenerator::generate).toList();
+            var results = executor.invokeAll(calls);
+            var codes = new HashSet<String>();
+            for (var result : results) {
+                String code = result.get();
+                assertTrue(code.matches("BK-\\d{14}-N[0-9A-Z]{6,13}"));
+                assertTrue(codes.add(code));
+            }
+            assertEquals(1000, codes.size());
+        }
     }
 
     @Test

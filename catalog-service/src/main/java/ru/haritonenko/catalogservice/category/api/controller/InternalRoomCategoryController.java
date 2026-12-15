@@ -30,7 +30,7 @@ public class InternalRoomCategoryController {
             @Parameter(description = "ID категории номера") @PathVariable("id") Long id
     ){
         log.info("Request for internal room category summary by id={}",id);
-        var category = roomCategoryService.getRoomCategoryById(id);
+        var category = roomCategoryService.getRoomCategorySummaryById(id);
         return ResponseEntity.ok(new RoomCategoryShortResponseDto(
                 category.id(),
                 category.name().name(),

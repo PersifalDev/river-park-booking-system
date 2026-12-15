@@ -93,23 +93,38 @@ public class BookingService {
     private final BookingCancellationProperties cancellationProperties;
     private final BookingMetrics bookingMetrics;
 
+    private static final String LOCK_KEY_STARTS_WITH_TITLE = "create-booking:user:";
+    private static final String KEY = ":key:";
+
     public Booking createBooking(BookingRequestDto bookingRequestDto, Long userId, String idempotencyKey) {
-        String lockKey = "create-booking:user:" + userId + ":key:" + idempotencyService.lockKey(idempotencyKey, bookingRequestDto);
-        return lockService.execute(lockKey, () -> createBookingLocked(bookingRequestDto, userId, idempotencyKey));
+        String lockKey = LOCK_KEY_STARTS_WITH_TITLE + userId + KEY + idempotencyService.lockKey(idempotencyKey, bookingRequestDto);
+        BookingCreationResult creation = lockService.execute(lockKey,
+                () -> createBookingDraft(bookingRequestDto, userId, idempotencyKey));
+        UUID bookingId = creation.bookingId();
+        if (creation.taskId() == null) {
+            return transactionTemplate.execute(status -> mapper.toDomain(findBookingEntity(bookingId)));
+        }
+
+        AsyncBookingTaskEntity task = taskRepository.findById(creation.taskId())
+                .orElseThrow(() -> new AsyncBookingTaskNotFoundException(
+                        "Async task with id=%s not found".formatted(creation.taskId())));
+        bookingCreationModeService.process(task);
+
+        BookingEntity booking = findBookingEntity(bookingId);
+        cacheService.evictUserPages(userId);
+        return mapper.toDomain(booking);
     }
 
-    private Booking createBookingLocked(BookingRequestDto bookingRequestDto, Long userId, String idempotencyKey) {
+    private BookingCreationResult createBookingDraft(BookingRequestDto bookingRequestDto, Long userId, String idempotencyKey) {
         String requestHash = idempotencyService.hash(bookingRequestDto);
-        Optional<Booking> existingBooking = idempotencyService.findExisting(userId, idempotencyKey, requestHash)
-                .map(existing -> mapper.toDomain(transactionTemplate
-                        .execute(status->findBookingEntity(existing.getBookingId()))));
+        var existingBooking = idempotencyService.findExisting(userId, idempotencyKey, requestHash);
         if (existingBooking.isPresent()) {
-            return existingBooking.get();
+            return new BookingCreationResult(existingBooking.get().getBookingId(), null);
         }
 
         bookingValidationService.validateBookingRequest(bookingRequestDto, userId);
 
-        BookingCreationResult bookingCreationResult = Optional.ofNullable(transactionTemplate.execute(status -> {
+        return Optional.ofNullable(transactionTemplate.execute(status -> {
             log.info("Creating booking draft: userId={}, categoryId={}, checkInDate={}, checkOutDate={}",
                     userId,
                     bookingRequestDto.categoryId(),
@@ -169,28 +184,6 @@ public class BookingService {
             log.warn("Transaction finished with failure");
             return new IllegalBookingStateException("Booking creation transaction returned null result");
         });
-
-
-        Long taskId = bookingCreationResult.taskId();
-        UUID savedBookingId = bookingCreationResult.bookingId();
-
-        AsyncBookingTaskEntity foundTask = taskRepository.findById(taskId)
-                .orElseThrow(() -> {
-                    log.warn("Task with id={} not found", taskId);
-                    return new AsyncBookingTaskNotFoundException("Async task with id=%s not found".formatted(taskId));
-                });
-
-        bookingCreationModeService.process(foundTask);
-
-        BookingEntity foundBooking = bookingRepository.findById(savedBookingId)
-                .orElseThrow(() -> {
-                    log.warn("Booking with id={} not found", savedBookingId);
-                    return new BookingNotFoundException("Booking not found id=%s".formatted(savedBookingId));
-                });
-
-        cacheService.evictUserPages(userId);
-
-        return mapper.toDomain(foundBooking);
     }
 
     public List<TariffResponseDto> findApplicableTariffs(BookingRequestDto request) {

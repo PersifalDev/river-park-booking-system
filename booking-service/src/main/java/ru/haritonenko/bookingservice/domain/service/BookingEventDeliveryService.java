@@ -30,11 +30,20 @@ public class BookingEventDeliveryService {
         logSubmitNotificationForDelivery(properties.getWorkMode(), event.eventId(), event.eventType());
         switch (properties.getWorkMode()) {
             case ASYNC -> outboxService.saveEvent(event);
-            case SYNC -> {
-                paymentClient.handleBookingEvent(event);
-                notificationClient.handleBookingEvent(event);
-            }
+            case SYNC -> deliverBookingEventOverHttp(event);
         }
+    }
+
+    public void submitTerminalFailureForDelivery(BookingEvent<BookingPayload> event) {
+        switch (properties.getWorkMode()) {
+            case ASYNC -> outboxService.saveEvent(event);
+            case SYNC -> outboxService.saveHttpBookingEvent(event);
+        }
+    }
+
+    public void deliverBookingEventOverHttp(BookingEvent<BookingPayload> event) {
+        paymentClient.handleBookingEvent(event);
+        notificationClient.handleBookingEvent(event);
     }
 
     public void submitForDelivery(NotificationEvent<NotificationPayload> event) {

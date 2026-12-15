@@ -10,7 +10,7 @@ const category = Number((__ENV.CATEGORY_IDS || '1').split(',')[0]);
 const bookingUrl = 'http://localhost:18084';
 const paymentUrl = 'http://localhost:18087';
 const notificationUrl = 'http://localhost:18088';
-export const options = { vus: 1, iterations: 1, thresholds: { checks: ['rate==1'] } };
+export const options = { vus: 1, iterations: 1, batchPerHost: 8, thresholds: { checks: ['rate==1'] } };
 
 function json(response) { try { return response.json(); } catch (_) { return null; } }
 function headers(index = 0) { return { Authorization: `Bearer ${tokens[index]}`, 'Content-Type': 'application/json' }; }
@@ -34,11 +34,31 @@ function holdEventId(id) {
   return `${value.slice(0,8)}-${value.slice(8,12)}-${value.slice(12,16)}-${value.slice(16,20)}-${value.slice(20)}`;
 }
 
+function waitForHold(id) {
+  const deadline = Date.now() + 60000;
+  while (Date.now() < deadline) {
+    const observed = observe(id);
+    const events = observed.notifications && observed.notifications.content || [];
+    if (observed.booking?.status === 'HOLD' && observed.payment?.status === 'PENDING'
+        && events.some((event) => event.type === 'PAYMENT_PENDING')
+        && events.some((event) => event.type === 'BOOKING_HOLD_CREATED')) return observed;
+    sleep(0.5);
+  }
+  return null;
+}
+
 export default function () {
   if (tokens.length < 2) throw new Error('At least two synthetic users are required');
   const knownIds = new Set();
   try {
     const payload = bookingPayload(0, 0, baseDate, [category]);
+    const [warmupResponse] = http.batch([post(`research-${runId}-warmup`, payload)]);
+    const warmupId = json(warmupResponse)?.id;
+    if (warmupId) knownIds.add(warmupId);
+    const warmedUp = warmupResponse.status === 201 && warmupId && waitForHold(warmupId);
+    check(warmedUp, {'warmup booking, payment and notifications are ready': (value) => Boolean(value)});
+    if (!warmedUp) throw new Error('Correctness warmup failed');
+
     const key = `research-${runId}-idempotency`;
     const responses = http.batch(Array.from({length: 8}, () => post(key, payload)));
     const ids = responses.map(json).map((value) => value && value.id).filter(Boolean);
@@ -47,24 +67,12 @@ export default function () {
     check(one, {'8 parallel requests with one key return one booking': (value) => value});
     if (!one) throw new Error('Idempotency failed');
     const id = ids[0];
-    let observed = null;
-    const deadline = Date.now() + 60000;
-    while (Date.now() < deadline) {
-      observed = observe(id);
-      const events = observed.notifications && observed.notifications.content || [];
-      if (observed.booking && observed.booking.status === 'HOLD' && observed.payment && observed.payment.status === 'PENDING'
-          && events.some((event) => event.type === 'PAYMENT_PENDING')
-          && events.some((event) => event.type === 'BOOKING_HOLD_CREATED')) break;
-      sleep(0.5);
-    }
-    check(observed, {'single booking reaches HOLD and PENDING': (value) => value && value.booking && value.booking.status === 'HOLD'
-        && value.payment && value.payment.status === 'PENDING'});
+    const observed = waitForHold(id);
+    check(observed, {'single booking reaches HOLD, PENDING and notifications': (value) => Boolean(value)});
+    if (!observed) throw new Error('Business process did not become observable');
     const stranger = http.get(`${notificationUrl}/notifications?bookingId=${id}&pageSize=100`, {headers:headers(1), timeout:'5s'});
     check(stranger, {'booking filter does not expose another user notifications': (response) => response.status === 200 && json(response).content.length === 0});
 
-    if (!observed || !observed.booking || !observed.payment || !observed.notifications) {
-      throw new Error('Business process did not become observable');
-    }
     const booking = observed.booking;
     const event = { eventId: holdEventId(id), eventType:'BOOKING_HOLD_CREATED', source:'booking-service',
       correlationId:id, createdAt:new Date().toISOString(), payload:{ bookingId:id, bookingCode:booking.bookingCode,

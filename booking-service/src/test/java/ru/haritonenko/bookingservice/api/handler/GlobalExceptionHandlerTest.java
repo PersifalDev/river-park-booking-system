@@ -32,6 +32,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class GlobalExceptionHandlerTest {
 
+    @Test
+    void shouldReturnServiceUnavailableForUnconfirmedRedisLock() {
+        var response = new GlobalExceptionHandler().handleLockUnavailableException(
+                new ru.haritonenko.bookingservice.lock.BookingLockUnavailableException("Retry later", null));
+        org.junit.jupiter.api.Assertions.assertEquals(503, response.getStatusCode().value());
+        org.junit.jupiter.api.Assertions.assertEquals("1", response.getHeaders().getFirst("Retry-After"));
+    }
+
     private MockMvc mockMvc;
 
     @BeforeEach

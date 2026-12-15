@@ -14,6 +14,6 @@ import java.time.Duration;
 public class AsyncBookingTaskPollerProperties {
     private long pollIntervalMs;
     private int batchSize;
-    private Duration retryDelay;
+    private Duration processingLease = Duration.ofSeconds(30);
     private Integer defaultAttempts;
 }

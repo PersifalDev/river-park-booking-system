@@ -6,7 +6,7 @@ providers:
     folder: River Park
     type: file
     disableDeletion: false
-    updateIntervalSeconds: 10
+    updateIntervalSeconds: 30
     options:
       path: /etc/grafana/provisioning/dashboards
 

@@ -27,13 +27,15 @@ public class BookingOutboxService {
     private final ObjectMapper objectMapper;
 
     public void saveEvent(BookingEvent<BookingPayload> event) {
-        save(
-                event.eventId(),
-                event.payload().bookingId(),
-                event.eventType().name(),
-                OutboxEventKind.BOOKING,
-                event
-        );
+        saveBookingEvent(event, OutboxEventKind.BOOKING);
+    }
+
+    public void saveHttpBookingEvent(BookingEvent<BookingPayload> event) {
+        saveBookingEvent(event, OutboxEventKind.BOOKING_HTTP);
+    }
+
+    private void saveBookingEvent(BookingEvent<BookingPayload> event, OutboxEventKind kind) {
+        save(event.eventId(), event.payload().bookingId(), event.eventType().name(), kind, event);
     }
 
     public void saveNotificationEvent(NotificationEvent<NotificationPayload> event) {

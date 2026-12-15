@@ -5,6 +5,7 @@ import { Counter, Rate, Trend } from 'k6/metrics';
 import { bookingPayload, hasPaymentNotification } from './workload.js';
 
 const bookingUrl = __ENV.BOOKING_BASE_URL || __ENV.BASE_URL || 'http://localhost:18084';
+const bookingHealthUrl = __ENV.BOOKING_HEALTH_BASE_URL || bookingUrl;
 const paymentUrl = __ENV.PAYMENT_BASE_URL || 'http://localhost:18087';
 const notificationUrl = __ENV.NOTIFICATION_BASE_URL || 'http://localhost:18088';
 const tokens = (__ENV.TOKENS || __ENV.TOKEN || '').split(',').filter(Boolean);
@@ -17,6 +18,7 @@ const baseDate = __ENV.BASE_DATE || new Date(Date.now() + 30 * 86400000).toISOSt
 const timeoutMs = Number(__ENV.COMPLETION_TIMEOUT_MS || 45000);
 const httpTimeoutMs = Number(__ENV.HTTP_TIMEOUT_MS || 15000);
 const intervalMs = Number(__ENV.POLL_INTERVAL_MS || 250);
+const deferredCleanup = __ENV.DEFER_CLEANUP === 'true';
 const rate = Number(__ENV.TARGET_RATE || 0);
 const iterations = Number(__ENV.ITERATIONS || 0);
 const tags = { work_mode: mode, thread_type: threadType };
@@ -74,7 +76,7 @@ export function setup() {
   }
   if (timeoutMs <= 0 || httpTimeoutMs <= 0 || intervalMs <= 0) throw new Error('Timeouts must be positive');
   bookingPayload(0, seed, baseDate, ids);
-  for (const url of [bookingUrl, paymentUrl, notificationUrl]) {
+  for (const url of [bookingHealthUrl, paymentUrl, notificationUrl]) {
     if (http.get(`${url}/actuator/health`, { timeout: '5s', tags: { operation: 'health' } }).status !== 200) {
       throw new Error(`Service unavailable: ${url}`);
     }
@@ -113,29 +115,42 @@ export function createBooking() {
     responseAlreadyHold.add(body.status === 'HOLD');
     if (body.status === 'HOLD') outcome.holdMs = Date.now() - started;
     let status = body.status;
+    const requestParams = (operation, expected) => ({ headers: auth,
+      timeout: `${Math.max(1, Math.min(httpTimeoutMs, deadline - Date.now()))}ms`,
+      tags: { ...tags, operation }, responseCallback: http.expectedStatuses(...expected) });
     while (Date.now() < deadline) {
-      const requestParams = (operation, expected) => ({ headers: auth,
-        timeout: `${Math.max(1, Math.min(httpTimeoutMs, deadline - Date.now()))}ms`,
-        tags: { ...tags, operation }, responseCallback: http.expectedStatuses(...expected) });
-      const responses = http.batch([
-        { method: 'GET', url: `${bookingUrl}/booking/${outcome.bookingId}`, params: requestParams('poll_booking', [200]) },
-        { method: 'GET', url: `${paymentUrl}/payments/booking/${outcome.bookingId}`, params: requestParams('poll_payment', [200, 404]) },
-        { method: 'GET', url: `${notificationUrl}/notifications?bookingId=${outcome.bookingId}&pageNumber=0&pageSize=100`,
-          params: requestParams('poll_notification', [200]) },
-      ]);
-      const observedMs = Date.now() - started;
-      const booking = json(responses[0]);
-      if (responses[0].status === 200 && booking) status = booking.status;
-      if (status === 'HOLD' && outcome.holdMs === null) outcome.holdMs = observedMs;
+      if (outcome.holdMs === null) {
+        const response = http.get(`${bookingUrl}/booking/${outcome.bookingId}`, requestParams('poll_booking', [200]));
+        const booking = json(response);
+        if (response.status === 200 && booking) status = booking.status;
+        if (status === 'HOLD') outcome.holdMs = Date.now() - started;
+      }
       if (['FAILED', 'CANCELLED', 'EXPIRED'].includes(status)) {
         outcome.error = `booking:${status}`; failures.add(1); break;
       }
-      const payment = json(responses[1]);
-      if (responses[1].status === 200 && payment && payment.status === 'PENDING' && outcome.paymentMs === null) {
-        outcome.paymentMs = observedMs;
+      if (outcome.holdMs !== null && Date.now() < deadline) {
+        const checks = {};
+        if (outcome.paymentMs === null) {
+          checks.payment = { method: 'GET', url: `${paymentUrl}/payments/booking/${outcome.bookingId}`,
+            params: requestParams('poll_payment', [200, 404]) };
+        }
+        if (outcome.notificationMs === null) {
+          checks.notification = { method: 'GET',
+            url: `${notificationUrl}/notifications?bookingId=${outcome.bookingId}&pageNumber=0&pageSize=100`,
+            params: requestParams('poll_notification', [200]) };
+        }
+        const responses = http.batch(checks);
+        const observedMs = Date.now() - started;
+        const payment = responses.payment;
+        if (payment && payment.status === 200 && json(payment)?.status === 'PENDING') {
+          outcome.paymentMs = observedMs;
+        }
+        const notification = responses.notification;
+        if (notification && notification.status === 200
+            && hasPaymentNotification(json(notification), outcome.bookingId)) {
+          outcome.notificationMs = observedMs;
+        }
       }
-      if (responses[2].status === 200 && hasPaymentNotification(json(responses[2]), outcome.bookingId)
-          && outcome.notificationMs === null) outcome.notificationMs = observedMs;
       if (outcome.holdMs !== null && outcome.paymentMs !== null && outcome.notificationMs !== null
           && Date.now() <= deadline) {
         outcome.completed = true;
@@ -158,7 +173,8 @@ export function createBooking() {
     }
     if (outcome.accepted) completionRate.add(outcome.completed);
     successRate.add(outcome.completed);
-    if (outcome.bookingId) {
+    if (outcome.bookingId && deferredCleanup) outcome.cleanup = 'deferred_after_load';
+    if (outcome.bookingId && !deferredCleanup) {
       try {
         const response = http.patch(`${bookingUrl}/booking/${outcome.bookingId}/cancel`, null, {
           headers: auth, timeout: `${httpTimeoutMs}ms`, tags: { ...tags, operation: 'cleanup' },

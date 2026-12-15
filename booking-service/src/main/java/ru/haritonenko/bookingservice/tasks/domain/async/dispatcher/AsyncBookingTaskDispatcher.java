@@ -4,16 +4,22 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import ru.haritonenko.bookingservice.observability.BookingMetrics;
+import ru.haritonenko.bookingservice.observability.BookingMetrics.RetryCause;
+import ru.haritonenko.bookingservice.observability.BookingMetrics.RetryOutcome;
+import ru.haritonenko.bookingservice.observability.BookingMetrics.TaskSource;
 import ru.haritonenko.bookingservice.tasks.domain.async.db.entity.AsyncBookingTaskEntity;
 import ru.haritonenko.bookingservice.tasks.domain.async.db.repository.AsyncBookingTaskEntityRepository;
 import ru.haritonenko.bookingservice.tasks.domain.async.dispatcher.config.AsyncBookingTaskDispatcherProperties;
+import ru.haritonenko.bookingservice.tasks.domain.async.dispatcher.executor.ConcurrencyLimitedExecutorService;
 import ru.haritonenko.bookingservice.tasks.domain.async.processor.AsyncBookingTaskProcessor;
+import ru.haritonenko.bookingservice.tasks.domain.async.service.BookingTaskStateService;
 import ru.haritonenko.bookingservice.tasks.domain.async.status.AsyncBookingTaskStatus;
 import ru.haritonenko.bookingservice.tasks.domain.async.status.TaskExecutionStatus;
 import ru.haritonenko.bookingservice.tasks.domain.exception.IllegalArgumentAsyncBookingTaskException;
 
 import java.time.OffsetDateTime;
-import java.util.concurrent.CompletableFuture;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 
@@ -25,37 +31,75 @@ public class AsyncBookingTaskDispatcher {
     private final TransactionTemplate transactionTemplate;
     private final AsyncBookingTaskEntityRepository taskRepository;
     private final AsyncBookingTaskProcessor taskProcessor;
+    private final BookingTaskStateService bookingTaskStateService;
     private final AsyncBookingTaskDispatcherProperties properties;
+    private final BookingMetrics bookingMetrics;
 
     public AsyncBookingTaskDispatcher(
             @Qualifier("taskDispatcherThreadPool") ExecutorService taskDispatcherThreadPool,
             TransactionTemplate transactionTemplate,
             AsyncBookingTaskEntityRepository taskRepository,
             AsyncBookingTaskProcessor taskProcessor,
-            AsyncBookingTaskDispatcherProperties properties
+            BookingTaskStateService bookingTaskStateService,
+            AsyncBookingTaskDispatcherProperties properties,
+            BookingMetrics bookingMetrics
     ) {
         this.taskDispatcherThreadPool = taskDispatcherThreadPool;
         this.transactionTemplate = transactionTemplate;
         this.taskRepository = taskRepository;
         this.taskProcessor = taskProcessor;
+        this.bookingTaskStateService = bookingTaskStateService;
         this.properties = properties;
+        this.bookingMetrics = bookingMetrics;
     }
 
     public void dispatchTask(AsyncBookingTaskEntity task) {
-       checkAsyncTaskArgumentIsValid(task);
+        dispatchTask(task, TaskSource.REQUEST);
+    }
+
+    public void dispatchPolledTask(AsyncBookingTaskEntity task) {
+        dispatchTask(task, TaskSource.POLLER);
+    }
+
+    public void dispatchPolledTasks(List<AsyncBookingTaskEntity> tasks) {
+        for (int index = 0; index < tasks.size(); index++) {
+            try {
+                dispatchPolledTask(tasks.get(index));
+            } catch (RuntimeException | Error failure) {
+                try {
+                    releaseReservations(tasks.subList(index, tasks.size()), failure.getMessage());
+                } catch (RuntimeException | Error cleanupFailure) {
+                    if (cleanupFailure != failure) {
+                        failure.addSuppressed(cleanupFailure);
+                    }
+                }
+                throw failure;
+            }
+        }
+    }
+
+    public int availableTaskSlots() {
+        return taskDispatcherThreadPool instanceof ConcurrencyLimitedExecutorService executor
+                ? executor.getAvailableTaskSlots() : Integer.MAX_VALUE;
+    }
+
+    private void dispatchTask(AsyncBookingTaskEntity task, TaskSource source) {
+        checkAsyncTaskArgumentIsValid(task);
         log.info("Dispatching booking task: taskId={}, bookingId={}, step={}, currentStatus={}",
                 task.getId(),
                 task.getBookingId(),
                 task.getProcessingStep(),
                 task.getStatus()
         );
-        AsyncBookingTaskEntity inProgressTask = markInProgress(task);
         try {
-            CompletableFuture
-                .runAsync(() -> executeMarkedTask(inProgressTask), taskDispatcherThreadPool)
-                .exceptionally(ex -> handleExceptionInTaskHappened(inProgressTask, ex));
+            taskDispatcherThreadPool.execute(() -> processAdmittedTask(task, source));
         } catch (RejectedExecutionException ex) {
-            handleExceptionInTaskHappened(inProgressTask, ex);
+            bookingMetrics.recordTaskRejection(source);
+            if (source == TaskSource.POLLER) {
+                releaseReservations(List.of(task), ex.getMessage());
+            }
+            // A request rejected before admission leaves its original NEW row for the poller.
+            bookingMetrics.recordTaskRetry(RetryCause.DISPATCHER_REJECTED, RetryOutcome.SCHEDULED);
         }
     }
 
@@ -64,21 +108,42 @@ public class AsyncBookingTaskDispatcher {
         log.info("Executing booking task synchronously: taskId={}, bookingId={}",
                 task.getId(),
                 task.getBookingId());
-        AsyncBookingTaskEntity inProgressTask = markInProgress(task);
-        executeMarkedTask(inProgressTask);
+        processAdmittedTask(task, TaskSource.REQUEST);
+    }
+
+    private void processAdmittedTask(AsyncBookingTaskEntity task, TaskSource source) {
+        AsyncBookingTaskEntity inProgressTask = markInProgress(task, source);
+        if (inProgressTask == null) {
+            return;
+        }
+        try {
+            executeMarkedTask(inProgressTask);
+        } catch (RuntimeException ex) {
+            handleTaskException(inProgressTask, ex, RetryCause.PROCESSING_ERROR);
+        }
     }
 
     private void executeMarkedTask(AsyncBookingTaskEntity task) {
+        if (properties.isResearchRetryFirstAttempt() && Integer.valueOf(1).equals(task.getAttempts())) {
+            scheduleTaskRetry(task, "Controlled failure on the first booking task attempt", RetryCause.CONTROLLED_FAILURE);
+            return;
+        }
         TaskExecutionStatus result = taskProcessor.processTask(task);
         handleTaskExecuted(task, result);
     }
 
-    private AsyncBookingTaskEntity markInProgress(AsyncBookingTaskEntity task) {
+    private AsyncBookingTaskEntity markInProgress(AsyncBookingTaskEntity task, TaskSource source) {
         return transactionTemplate.execute(status -> {
-            OffsetDateTime processingLeaseUntil = OffsetDateTime.now().plus(properties.getRetryDelay());
-            AsyncBookingTaskEntity savedTask = taskRepository.save(task.toBuilder()
+            AsyncBookingTaskEntity current = taskRepository.findByIdForUpdate(task.getId()).orElse(null);
+            if (current == null || (source == TaskSource.REQUEST
+                    ? current.getStatus() != AsyncBookingTaskStatus.NEW
+                    : !hasReservation(current, task))) {
+                return null;
+            }
+            OffsetDateTime processingLeaseUntil = OffsetDateTime.now().plus(properties.getProcessingLease());
+            AsyncBookingTaskEntity savedTask = taskRepository.save(current.toBuilder()
                     .status(AsyncBookingTaskStatus.IN_PROGRESS)
-                    .attempts(task.getAttempts() == null ? 1 : task.getAttempts() + 1)
+                    .attempts(current.getAttempts() == null ? 1 : current.getAttempts() + 1)
                     .nextAttemptAt(processingLeaseUntil)
                     .lastError(null)
                     .build());
@@ -92,10 +157,31 @@ public class AsyncBookingTaskDispatcher {
         });
     }
 
-    private Void handleExceptionInTaskHappened(AsyncBookingTaskEntity task, Throwable ex) {
+    private void releaseReservations(List<AsyncBookingTaskEntity> tasks, String message) {
+        transactionTemplate.executeWithoutResult(status -> {
+            OffsetDateTime retryAt = OffsetDateTime.now().plus(properties.getRetryDelay());
+            for (AsyncBookingTaskEntity task : tasks) {
+                AsyncBookingTaskEntity current = taskRepository.findByIdForUpdate(task.getId()).orElse(null);
+                if (current != null && hasReservation(current, task)) {
+                    current.setStatus(AsyncBookingTaskStatus.FAILED_RETRYABLE);
+                    current.setNextAttemptAt(retryAt);
+                    current.setLastError(message);
+                    taskRepository.save(current);
+                }
+            }
+        });
+    }
+
+    private boolean hasReservation(AsyncBookingTaskEntity current, AsyncBookingTaskEntity dispatched) {
+        return current.getStatus() == AsyncBookingTaskStatus.IN_PROGRESS
+                && current.getNextAttemptAt() != null
+                && dispatched.getNextAttemptAt() != null
+                && current.getNextAttemptAt().isEqual(dispatched.getNextAttemptAt());
+    }
+
+    private void handleTaskException(AsyncBookingTaskEntity task, Throwable ex, RetryCause cause) {
         log.warn("Task failed with unexpected exception: taskId={}, bookingId={}", task.getId(), task.getBookingId(), ex);
-        scheduleTaskRetry(task, ex.getMessage());
-        return null;
+        scheduleTaskRetry(task, ex.getMessage(), cause);
     }
 
     private void handleTaskExecuted(AsyncBookingTaskEntity task, TaskExecutionStatus taskExecutionStatus) {
@@ -106,13 +192,14 @@ public class AsyncBookingTaskDispatcher {
         );
         switch (taskExecutionStatus) {
             case SUCCESS -> handleTaskSucceeded(task);
-            case RETRYABLE_ERROR -> scheduleTaskRetry(task, "Retryable execution error");
+            case RETRYABLE_ERROR -> scheduleTaskRetry(task, "Retryable execution error", RetryCause.PROCESSING_ERROR);
             case NON_RETRYABLE_ERROR -> handleTaskFailed(task, "Non retryable execution error");
         }
     }
 
     private void handleTaskFailed(AsyncBookingTaskEntity task, String errorMessage) {
         transactionTemplate.executeWithoutResult(status -> {
+            bookingTaskStateService.markBookingFailed(task.getBookingId(), errorMessage);
             taskRepository.save(task.toBuilder()
                     .status(AsyncBookingTaskStatus.FAILED_NON_RETRYABLE)
                     .nextAttemptAt(null)
@@ -126,7 +213,7 @@ public class AsyncBookingTaskDispatcher {
         });
     }
 
-    private void scheduleTaskRetry(AsyncBookingTaskEntity task, String errorMessage) {
+    private void scheduleTaskRetry(AsyncBookingTaskEntity task, String errorMessage, RetryCause cause) {
         log.info("Scheduling retry for task: taskId={}, bookingId={}", task.getId(), task.getBookingId());
         if (task.getAttempts() != null && task.getAttempts() >= properties.getMaxAttempts()) {
             log.warn("Maximum number of task attempts reached: taskId={}, bookingId={}, attempts={}",
@@ -135,6 +222,7 @@ public class AsyncBookingTaskDispatcher {
                     task.getAttempts()
             );
             handleTaskFailed(task, errorMessage);
+            bookingMetrics.recordTaskRetry(cause, RetryOutcome.EXHAUSTED);
             return;
         }
 
@@ -152,6 +240,7 @@ public class AsyncBookingTaskDispatcher {
                     errorMessage
             );
         });
+        bookingMetrics.recordTaskRetry(cause, RetryOutcome.SCHEDULED);
     }
 
     private void handleTaskSucceeded(AsyncBookingTaskEntity task) {

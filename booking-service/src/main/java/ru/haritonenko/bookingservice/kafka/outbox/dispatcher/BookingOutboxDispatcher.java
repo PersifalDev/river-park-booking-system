@@ -5,10 +5,10 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.kafka.common.KafkaException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
+import ru.haritonenko.bookingservice.domain.service.BookingEventDeliveryService;
 import ru.haritonenko.bookingservice.kafka.outbox.db.BookingOutboxEntity;
 import ru.haritonenko.bookingservice.kafka.outbox.db.repository.BookingOutboxRepository;
 import ru.haritonenko.bookingservice.kafka.outbox.config.BookingOutboxProperties;
@@ -26,7 +26,6 @@ import ru.haritonenko.commonlibs.dto.kafka.payload.NotificationPayload;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CompletionException;
 
 @Slf4j
 @Service
@@ -36,6 +35,7 @@ public class BookingOutboxDispatcher {
     private final BookingOutboxRepository repository;
     private final KafkaBookingEventSender sender;
     private final KafkaNotificationEventSender notificationSender;
+    private final BookingEventDeliveryService eventDeliveryService;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
     private final BookingOutboxProperties properties;
@@ -80,12 +80,12 @@ public class BookingOutboxDispatcher {
         BookingOutboxEntity event = findOutboxEvent(eventId);
 
         try {
-            sendAndAwaitKafkaAcknowledgement(event);
+            sendAndAwaitDelivery(event);
         } catch (JsonProcessingException e) {
             log.warn("Outbox event payload deserialization failed: eventId={}", eventId, e);
             markFailed(eventId, "Payload deserialization failed");
             return;
-        } catch (KafkaException | IllegalStateException | CompletionException e) {
+        } catch (RuntimeException e) {
             log.warn("Outbox event sending failed: eventId={}", eventId, e);
             scheduleRetryOrFail(eventId);
             return;
@@ -94,20 +94,14 @@ public class BookingOutboxDispatcher {
         markSent(eventId);
     }
 
-    private void sendAndAwaitKafkaAcknowledgement(BookingOutboxEntity event) throws JsonProcessingException {
+    private void sendAndAwaitDelivery(BookingOutboxEntity event) throws JsonProcessingException {
         OutboxEventKind eventKind = event.getEventKind() == null
                 ? OutboxEventKind.BOOKING
                 : event.getEventKind();
 
         switch (eventKind) {
-            case BOOKING -> {
-                BookingEvent<BookingPayload> kafkaEvent = objectMapper.readValue(
-                        event.getPayload(),
-                        new TypeReference<BookingEvent<BookingPayload>>() {
-                        }
-                );
-                sender.sendEvent(kafkaEvent).join();
-            }
+            case BOOKING -> sender.sendEvent(readBookingEvent(event)).join();
+            case BOOKING_HTTP -> eventDeliveryService.deliverBookingEventOverHttp(readBookingEvent(event));
             case NOTIFICATION -> {
                 NotificationEvent<NotificationPayload> kafkaEvent = objectMapper.readValue(
                         event.getPayload(),
@@ -117,6 +111,10 @@ public class BookingOutboxDispatcher {
                 notificationSender.sendEvent(kafkaEvent).join();
             }
         }
+    }
+
+    private BookingEvent<BookingPayload> readBookingEvent(BookingOutboxEntity event) throws JsonProcessingException {
+        return objectMapper.readValue(event.getPayload(), new TypeReference<BookingEvent<BookingPayload>>() {});
     }
 
     private void markSent(UUID eventId) {

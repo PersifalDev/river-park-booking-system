@@ -64,10 +64,12 @@ foreach ($file in Get-ChildItem -LiteralPath $root -Recurse -Filter run-manifest
     if (-not $manifest.runId) { continue }
     $manifests += $manifest
     $configuration=[ordered]@{}
+    if ($manifest.comparison -ne 'modes') { $configuration.workMode = $manifest.mode }
     foreach ($key in @('comparison','targetRate','duration','iterations','vus','preAllocatedVus','maxVus',
-        'warmupIterations','baseDate','categoryIds','dispatcherPoolSize','dispatcherQueueCapacity',
+        'warmupIterations','baseDate','categoryIds','dispatcherPoolSize','dispatcherQueueCapacity','dispatcherThreadType',
         'externalConcurrency','externalQueueCapacity','hikariPoolSize','pollerIntervalMs','pollerBatchSize',
-        'completionTimeoutMs','httpTimeoutMs','pollIntervalMs','faultService','faultAfterSeconds','faultDurationSeconds','k6Version')) {
+        'taskRetryDelaySeconds','taskProcessingLeaseSeconds','retryFirstAttempt','drainStableSamples',
+        'completionTimeoutMs','httpTimeoutMs','pollIntervalMs','deferredCleanup','faultService','faultAfterSeconds','faultDurationSeconds','k6Version')) {
         $configuration[$key] = $manifest.$key
     }
     $configuration.sourceDigest=$manifest.passport.sourceDigest
@@ -103,6 +105,7 @@ $aggregates | Export-Csv -Encoding UTF8 -NoTypeInformation -LiteralPath (Join-Pa
 $paired=@()
 foreach ($group in $rows | Group-Object configuration,metric,field) {
     $first=$group.Group[0]
+    if ($first.comparison -eq 'single') { continue }
     $labels=if ($first.comparison -eq 'threads') {@('platform','virtual')} else {@('SYNC','ASYNC')}
     $differences=@(); $unpaired=0
     foreach ($pair in $group.Group | Group-Object seed) {

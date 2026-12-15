@@ -29,6 +29,16 @@ public interface BookingOutboxRepository extends JpaRepository<BookingOutboxEnti
 
     long countByStatus(OutboxStatus status);
 
+    @Query("select e.status as status, count(e) as total, min(e.createdAt) as oldestCreatedAt " +
+            "from BookingOutboxEntity e group by e.status")
+    List<StatusSummary> summarizeByStatus();
+
+    interface StatusSummary {
+        OutboxStatus getStatus();
+        long getTotal();
+        OffsetDateTime getOldestCreatedAt();
+    }
+
     @Query("select min(e.createdAt) from BookingOutboxEntity e where e.status in :statuses")
     OffsetDateTime findOldestCreatedAtByStatuses(@Param("statuses") Collection<OutboxStatus> statuses);
 }

@@ -65,6 +65,14 @@ public class RoomCategoryService {
 
     @Transactional(readOnly = true)
     public RoomCategory getRoomCategoryById(Long roomCategoryId) {
+        return getRoomCategoryWithMainPhoto(loadRoomCategory(roomCategoryId));
+    }
+
+    public RoomCategory getRoomCategorySummaryById(Long roomCategoryId) {
+        return loadRoomCategory(roomCategoryId);
+    }
+
+    private RoomCategory loadRoomCategory(Long roomCategoryId) {
         log.info("Getting room category by id={} from cache", roomCategoryId);
 
         String key = CACHE_KEY_PREFIX + roomCategoryId;
@@ -73,7 +81,7 @@ public class RoomCategoryService {
                     .get(key);
             if(nonNull(roomCategoryFromCache)){
                 log.info("Room with id={}, successfully found from cache",roomCategoryFromCache.id());
-                return getRoomCategoryWithMainPhoto(roomCategoryFromCache);
+                return roomCategoryFromCache;
             }
         }
         catch(RedisConnectionFailureException ex){
@@ -90,13 +98,14 @@ public class RoomCategoryService {
                     return new RoomCategoryNotFoundException("No found room category by id = %s".formatted(roomCategoryId));
                 });
 
+        var category = mapper.toDomain(roomCategoryEntity);
         log.info("Room Category with id={} was successfully found from bd", roomCategoryEntity.getId());
 
         try {
             log.info("Saving room category by id={} in cache", roomCategoryId);
             redisCategoryTemplate.opsForValue().set(
                     key,
-                    mapper.toDomain(roomCategoryEntity),
+                    category,
                     cacheProperties.categoriesTtl()
             );
         }
@@ -107,9 +116,7 @@ public class RoomCategoryService {
                 );
             }
 
-        var categoryDomain = mapper.toDomain(roomCategoryEntity);
-
-        return getRoomCategoryWithMainPhoto(categoryDomain);
+        return category;
     }
 
     @Transactional(readOnly = true)

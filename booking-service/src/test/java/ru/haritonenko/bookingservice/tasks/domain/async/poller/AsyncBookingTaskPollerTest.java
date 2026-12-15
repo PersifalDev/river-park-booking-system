@@ -24,6 +24,8 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -51,7 +53,12 @@ class AsyncBookingTaskPollerTest {
     @BeforeEach
     void setUp() {
         properties.setBatchSize(5);
-        properties.setRetryDelay(Duration.ofSeconds(30));
+        properties.setProcessingLease(Duration.ofSeconds(30));
+        when(taskDispatcher.availableTaskSlots()).thenReturn(2);
+        doAnswer(invocation -> {
+            invocation.<Runnable>getArgument(0).run();
+            return null;
+        }).when(bookingMetrics).timeTaskPoll(any());
         when(transactionTemplate.execute(any())).thenAnswer(invocation -> {
             TransactionCallback<?> callback = invocation.getArgument(0);
             return callback.doInTransaction(mock(TransactionStatus.class));
@@ -68,8 +75,20 @@ class AsyncBookingTaskPollerTest {
 
         assertEquals(AsyncBookingTaskStatus.IN_PROGRESS, task.getStatus());
         verify(taskRepository).saveAll(List.of(task));
-        verify(taskDispatcher).dispatchTask(task);
+        verify(taskRepository).pickBatchForProcessing(anyInt(), anyInt(), anyInt(), eq(2), any());
+        verify(taskDispatcher).dispatchPolledTasks(List.of(task));
         verify(bookingMetrics).recordTaskPoll(1);
+    }
+
+    @Test
+    void shouldLeaveTasksInDatabaseWhenDispatcherIsFull() {
+        when(taskDispatcher.availableTaskSlots()).thenReturn(0);
+
+        poller.poll();
+
+        verify(taskRepository, never()).pickBatchForProcessing(anyInt(), anyInt(), anyInt(), anyInt(), any());
+        verify(taskDispatcher, never()).dispatchPolledTasks(any());
+        verify(bookingMetrics).recordTaskPoll(0);
     }
 
     @Test
@@ -79,7 +98,7 @@ class AsyncBookingTaskPollerTest {
 
         poller.poll();
 
-        verify(taskDispatcher, never()).dispatchTask(any());
+        verify(taskDispatcher, never()).dispatchPolledTasks(any());
         verify(bookingMetrics).recordTaskPoll(0);
     }
 

@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import ru.haritonenko.commonlibs.dto.kafka.event.PaymentEvent;
+import ru.haritonenko.commonlibs.dto.kafka.event.type.PaymentEventType;
 import ru.haritonenko.commonlibs.dto.kafka.payload.PaymentPayload;
 import ru.haritonenko.paymentservice.config.PaymentWorkModeProperties;
 import ru.haritonenko.paymentservice.external.BookingServiceHttpClient;
@@ -26,7 +27,9 @@ public class PaymentEventDeliveryService {
         switch (properties.getWorkMode()) {
             case ASYNC -> outboxService.save(event);
             case SYNC -> {
-                bookingClient.handlePaymentEvent(event);
+                if (event.eventType() != PaymentEventType.PAYMENT_PENDING) {
+                    bookingClient.handlePaymentEvent(event);
+                }
                 notificationClient.handlePaymentEvent(event);
             }
         }

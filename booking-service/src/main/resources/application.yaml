@@ -122,6 +122,7 @@ app:
       user-reason: '${BOOKING_CANCELLATION_USER_REASON:Отменено}'
     task:
       dispatcher:
+        virtual-threads-enabled: ${BOOKING_TASK_DISPATCHER_VIRTUAL_THREADS_ENABLED:false}
         thread-pool-size: ${BOOKING_TASK_DISPATCHER_THREAD_POOL_SIZE:16}
         queue-capacity: ${BOOKING_TASK_DISPATCHER_QUEUE_CAPACITY:30}
       external-http:
@@ -132,6 +133,8 @@ app:
           queue-capacity: ${BOOKING_EXTERNAL_HTTP_PLATFORM_QUEUE_CAPACITY:64}
       max-attempts: ${BOOKING_TASK_MAX_ATTEMPTS:5}
       retry-delay: ${BOOKING_TASK_RETRY_DELAY:30s}
+      processing-lease: ${BOOKING_TASK_PROCESSING_LEASE:30s}
+      research-retry-first-attempt: ${RESEARCH_RETRY_FIRST_ATTEMPT:false}
       scheduler-delay: ${BOOKING_TASK_SCHEDULER_DELAY:10s}
       hold-ttl: ${BOOKING_HOLD_TTL:15m}
       external-call-timeout: ${BOOKING_TASK_EXTERNAL_CALL_TIMEOUT:5s}
@@ -164,7 +167,7 @@ app:
     events:
       source: ${BOOKING_EVENT_SOURCE:booking-service}
     code:
-      random-suffix-length: ${BOOKING_CODE_RANDOM_SUFFIX_LENGTH:6}
+      min-sequence-width: ${BOOKING_CODE_MIN_SEQUENCE_WIDTH:6}
     notifications:
       review:
         title: '${BOOKING_REVIEW_NOTIFICATION_TITLE:Как прошло проживание?}'
@@ -226,7 +229,7 @@ app:
     poller:
       poll-interval-ms: ${TASK_EXEC_POOL_INTERVAL_MS:500}
       batch-size: ${TASK_EXEC_POOL_BATCH_SIZE:50}
-      retry-delay: ${TASK_EXEC_POOL_RETRY_DELAY_S:30s}
+      processing-lease: ${BOOKING_TASK_PROCESSING_LEASE:${TASK_EXEC_POOL_RETRY_DELAY_S:30s}}
       default-attempts: ${TASK_EXEC_POOL_DEFAULT_ATTEMPTS:1}
 
 

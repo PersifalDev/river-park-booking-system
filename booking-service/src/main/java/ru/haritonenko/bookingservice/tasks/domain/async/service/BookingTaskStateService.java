@@ -54,8 +54,8 @@ public class BookingTaskStateService {
     @Transactional
     public void markBookingFailed(UUID bookingId, String reason) {
         log.warn("Marking booking as failed: bookingId={}, reason={}", bookingId, reason);
-        BookingEntity booking = findBookingEntityForUpdate(bookingId);
-        if (booking.getStatus() != BookingStatus.CREATED) {
+        BookingEntity booking = bookingRepository.findByIdForUpdate(bookingId).orElse(null);
+        if (booking == null || booking.getStatus() != BookingStatus.CREATED) {
             return;
         }
         booking.setStatus(BookingStatus.FAILED);
@@ -65,7 +65,8 @@ public class BookingTaskStateService {
         metrics.record(BookingStatus.FAILED);
 
         log.info("Publishing booking event: eventType={}", BookingEventType.BOOKING_FAILED);
-        eventDeliveryService.submitForDelivery(eventFactory.bookingEvent(savedBooking, BookingEventType.BOOKING_FAILED));
+        eventDeliveryService.submitTerminalFailureForDelivery(
+                eventFactory.bookingEvent(savedBooking, BookingEventType.BOOKING_FAILED));
         log.info("Booking status was updated to {} after starting marking: bookingId={}", booking.getStatus(), bookingId);
         evictBookingCaches(booking);
     }

@@ -1,4 +1,15 @@
 name: river-park-research
+x-research-http-metrics: &research-http-metrics
+  SPRING_APPLICATION_JSON: >-
+    {"management":{"metrics":{"distribution":{
+    "percentiles-histogram":{"http.server.requests":true},
+    "minimum-expected-value":{"http.server.requests":"1ms"},
+    "maximum-expected-value":{"http.server.requests":"60s"}
+    }}}}
+x-research-java-limits: &research-java-limits
+  cpus: "1.00"
+  mem_limit: 768m
+  memswap_limit: 768m
 services:
   kafka:
     container_name: river-park-research-kafka
@@ -15,6 +26,10 @@ services:
   grafana:
     container_name: river-park-research-grafana
     image: grafana/grafana:12.1.0
+    environment:
+      GF_DATABASE_WAL: "true"
+      GF_DATABASE_QUERY_RETRIES: "5"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
     ports: !override
       - "127.0.0.1:13000:3000"
     profiles: !override []
@@ -36,7 +51,11 @@ services:
     profiles: !override []
   cadvisor:
     container_name: river-park-research-cadvisor
-    image: gcr.io/cadvisor/cadvisor:v0.49.1
+    image: ghcr.io/google/cadvisor:0.60.6
+    command:
+      - "--docker_only=true"
+      - "--disable_metrics=disk,diskIO"
+      - "--housekeeping_interval=5s"
     ports: !override
       - "127.0.0.1:18090:8080"
     profiles: !override []
@@ -69,51 +88,63 @@ services:
     image: redis:7.2.10
     ports: !override []
   user-service:
+    <<: *research-java-limits
     container_name: river-park-research-user-service
     ports: !override
       - "127.0.0.1:18083:8083"
     env_file: !override [".env.research.example"]
-    environment:
-      MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILES_HISTOGRAM_HTTP_SERVER_REQUESTS: "true"
-      MANAGEMENT_METRICS_DISTRIBUTION_MINIMUM_EXPECTED_VALUE_HTTP_SERVER_REQUESTS: "1ms"
-      MANAGEMENT_METRICS_DISTRIBUTION_MAXIMUM_EXPECTED_VALUE_HTTP_SERVER_REQUESTS: "60s"
+    environment: *research-http-metrics
   catalog-service:
+    <<: *research-java-limits
+    cpus: "2.00"
     container_name: river-park-research-catalog-service
     ports: !override
       - "127.0.0.1:18085:8085"
     env_file: !override [".env.research.example"]
     volumes: !override []
     environment:
-      MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILES_HISTOGRAM_HTTP_SERVER_REQUESTS: "true"
-      MANAGEMENT_METRICS_DISTRIBUTION_MINIMUM_EXPECTED_VALUE_HTTP_SERVER_REQUESTS: "1ms"
-      MANAGEMENT_METRICS_DISTRIBUTION_MAXIMUM_EXPECTED_VALUE_HTTP_SERVER_REQUESTS: "60s"
+      <<: *research-http-metrics
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=20 -XX:ActiveProcessorCount=2 -XX:+UseSerialGC"
   booking-service:
+    cpus: "3.00"
+    pids_limit: ${RESEARCH_BOOKING_PIDS_LIMIT:-512}
     container_name: river-park-research-booking-service
     ports: !override
       - "127.0.0.1:18084:8084"
+      - "127.0.0.1:19084:9084"
     env_file: !override [".env.research.example"]
     environment:
-      MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILES_HISTOGRAM_HTTP_SERVER_REQUESTS: "true"
-      MANAGEMENT_METRICS_DISTRIBUTION_MINIMUM_EXPECTED_VALUE_HTTP_SERVER_REQUESTS: "1ms"
-      MANAGEMENT_METRICS_DISTRIBUTION_MAXIMUM_EXPECTED_VALUE_HTTP_SERVER_REQUESTS: "60s"
+      <<: *research-http-metrics
+      MANAGEMENT_SERVER_PORT: "9084"
+      RESEARCH_RETRY_FIRST_ATTEMPT: ${RESEARCH_RETRY_FIRST_ATTEMPT:-false}
+      SERVER_TOMCAT_THREADS_MAX: "${RESEARCH_BOOKING_HTTP_THREADS_MAX:-128}"
+      BOOKING_OUTBOX_POLL_DELAY_MS: ${BOOKING_OUTBOX_POLL_DELAY_MS:-500}
+      BOOKING_OUTBOX_BATCH_SIZE: ${BOOKING_OUTBOX_BATCH_SIZE:-30}
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=20 -XX:ActiveProcessorCount=3 -XX:+UseSerialGC"
   payment-service:
+    <<: *research-java-limits
+    cpus: "2.00"
+    mem_limit: 1024m
+    memswap_limit: 1024m
     container_name: river-park-research-payment-service
     ports: !override
       - "127.0.0.1:18087:8087"
     env_file: !override [".env.research.example"]
     environment:
-      MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILES_HISTOGRAM_HTTP_SERVER_REQUESTS: "true"
-      MANAGEMENT_METRICS_DISTRIBUTION_MINIMUM_EXPECTED_VALUE_HTTP_SERVER_REQUESTS: "1ms"
-      MANAGEMENT_METRICS_DISTRIBUTION_MAXIMUM_EXPECTED_VALUE_HTTP_SERVER_REQUESTS: "60s"
+      <<: *research-http-metrics
+      PAYMENT_OUTBOX_POLL_DELAY_MS: ${PAYMENT_OUTBOX_POLL_DELAY_MS:-500}
+      PAYMENT_OUTBOX_BATCH_SIZE: ${PAYMENT_OUTBOX_BATCH_SIZE:-30}
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=20 -XX:ActiveProcessorCount=2 -XX:+UseSerialGC"
   notification-service:
+    <<: *research-java-limits
+    cpus: "2.00"
     container_name: river-park-research-notification-service
     ports: !override
       - "127.0.0.1:18088:8088"
     env_file: !override [".env.research.example"]
     environment:
-      MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILES_HISTOGRAM_HTTP_SERVER_REQUESTS: "true"
-      MANAGEMENT_METRICS_DISTRIBUTION_MINIMUM_EXPECTED_VALUE_HTTP_SERVER_REQUESTS: "1ms"
-      MANAGEMENT_METRICS_DISTRIBUTION_MAXIMUM_EXPECTED_VALUE_HTTP_SERVER_REQUESTS: "60s"
+      <<: *research-http-metrics
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=20 -XX:ActiveProcessorCount=2 -XX:+UseSerialGC"
   telegram-bot:
     container_name: river-park-research-telegram-bot
     ports: !override []
@@ -122,7 +153,7 @@ volumes:
   infra_prometheus_data:
     name: river-park-research-${RESEARCH_DATASET_ID:-pilot}-infra_prometheus_data
   infra_grafana_data:
-    name: river-park-research-${RESEARCH_DATASET_ID:-pilot}-infra_grafana_data
+    name: river-park-research-infra_grafana_data
   infra_loki_data:
     name: river-park-research-${RESEARCH_DATASET_ID:-pilot}-infra_loki_data
   infra_tempo_data:

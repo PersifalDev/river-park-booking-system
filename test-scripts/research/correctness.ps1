@@ -19,7 +19,7 @@ try {
     $env:RUN_ID = $env:RESEARCH_DATASET_ID; $env:CATEGORY_IDS = '1'
     $env:BASE_DATE = [DateTime]::UtcNow.AddDays(60).ToString('yyyy-MM-dd')
     if (-not $SkipBuild) { Invoke-ResearchCompose -Arguments (@('build') + @('user-service','catalog-service','booking-service','payment-service','notification-service')) }
-    Invoke-ResearchCompose -Arguments @('down','--remove-orphans')
+    Reset-ResearchDataset
     Invoke-ResearchCompose -Arguments (@('up','-d') + $script:ResearchServices)
     Wait-ResearchHealth
     $status.passport = Get-ResearchPassport $directory
@@ -44,11 +44,15 @@ try {
     if (-not $status.passed) { throw 'Correctness checks failed' }
 } catch { $status.error = $_.Exception.Message; throw }
 finally {
-    foreach ($name in $variables) { [Environment]::SetEnvironmentVariable($name,$previous[$name],'Process') }
     $status.finishedAt = [DateTime]::UtcNow.ToString('o')
     if ($status.startedAt) {
         try { Save-ResearchLogs $directory $status.startedAt }
         catch { $status.logExportError = $_.Exception.Message }
+    }
+    foreach ($name in $variables) {
+        $value = $previous[$name]
+        if ($null -eq $value) { $value = [NullString]::Value }
+        [Environment]::SetEnvironmentVariable($name, $value, 'Process')
     }
     $status | ConvertTo-Json -Depth 12 | Set-Content -Encoding UTF8 (Join-Path $directory 'verification.json')
     @('# Проверка корректности', '', "Режим: $Mode", "Успех: $($status.passed)", "Ошибка: $($status.error)", '', 'Подробности: k6.log, summary.json, accepted-registry.json.') |

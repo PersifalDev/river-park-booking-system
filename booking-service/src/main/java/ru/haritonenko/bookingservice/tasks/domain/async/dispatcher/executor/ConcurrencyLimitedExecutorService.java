@@ -11,6 +11,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongConsumer;
 
 public final class ConcurrencyLimitedExecutorService extends AbstractExecutorService {
 
@@ -19,6 +20,8 @@ public final class ConcurrencyLimitedExecutorService extends AbstractExecutorSer
     private final Semaphore admission;
     private final int maxConcurrency;
     private final int maxAdmittedTasks;
+    private final LongConsumer onQueueWait;
+    private final LongConsumer onExecution;
     private final AtomicLong rejectedTaskCount = new AtomicLong();
     private final AtomicBoolean forcedShutdown = new AtomicBoolean();
     private final AtomicInteger activeTaskCount = new AtomicInteger();
@@ -29,6 +32,16 @@ public final class ConcurrencyLimitedExecutorService extends AbstractExecutorSer
     }
 
     public ConcurrencyLimitedExecutorService(ExecutorService delegate, int maxConcurrency, int queueCapacity) {
+        this(delegate, maxConcurrency, queueCapacity, ignored -> {});
+    }
+
+    public ConcurrencyLimitedExecutorService(ExecutorService delegate, int maxConcurrency, int queueCapacity,
+                                             LongConsumer onQueueWait) {
+        this(delegate, maxConcurrency, queueCapacity, onQueueWait, ignored -> {});
+    }
+
+    public ConcurrencyLimitedExecutorService(ExecutorService delegate, int maxConcurrency, int queueCapacity,
+                                             LongConsumer onQueueWait, LongConsumer onExecution) {
         if (maxConcurrency < 1) {
             throw new IllegalArgumentException("maxConcurrency must be positive");
         }
@@ -36,6 +49,8 @@ public final class ConcurrencyLimitedExecutorService extends AbstractExecutorSer
             throw new IllegalArgumentException("queueCapacity must not be negative");
         }
         this.delegate = Objects.requireNonNull(delegate);
+        this.onQueueWait = Objects.requireNonNull(onQueueWait);
+        this.onExecution = Objects.requireNonNull(onExecution);
         this.maxConcurrency = maxConcurrency;
         this.permits = new Semaphore(maxConcurrency, true);
         this.maxAdmittedTasks = Math.addExact(maxConcurrency, queueCapacity);
@@ -47,13 +62,13 @@ public final class ConcurrencyLimitedExecutorService extends AbstractExecutorSer
         Objects.requireNonNull(command);
         if (!admission.tryAcquire()) {
             rejectedTaskCount.incrementAndGet();
-            throw new RejectedExecutionException("External executor admission limit reached");
+            throw new RejectedExecutionException("Executor admission limit reached");
         }
         waitingTaskCount.incrementAndGet();
         AdmittedTask task = new AdmittedTask(command);
         try {
             delegate.execute(task);
-        } catch (RejectedExecutionException ex) {
+        } catch (RuntimeException | Error ex) {
             rejectedTaskCount.incrementAndGet();
             task.discard();
             throw ex;
@@ -63,6 +78,7 @@ public final class ConcurrencyLimitedExecutorService extends AbstractExecutorSer
     private final class AdmittedTask implements Runnable {
         private final Runnable command;
         private final AtomicBoolean claimed = new AtomicBoolean();
+        private final long admittedAt = System.nanoTime();
 
         private AdmittedTask(Runnable command) {
             this.command = command;
@@ -71,7 +87,7 @@ public final class ConcurrencyLimitedExecutorService extends AbstractExecutorSer
         @Override
         public void run() {
             if (claimed.compareAndSet(false, true)) {
-                executeWithPermit(command);
+                executeWithPermit(command, admittedAt);
             }
         }
 
@@ -90,7 +106,7 @@ public final class ConcurrencyLimitedExecutorService extends AbstractExecutorSer
         }
     }
 
-    private void executeWithPermit(Runnable command) {
+    private void executeWithPermit(Runnable command, long admittedAt) {
         boolean acquired = false;
         boolean waiting = true;
         try {
@@ -102,7 +118,13 @@ public final class ConcurrencyLimitedExecutorService extends AbstractExecutorSer
             if (forcedShutdown.get()) {
                 cancel(command);
             } else {
-                command.run();
+                long startedAt = System.nanoTime();
+                onQueueWait.accept(startedAt - admittedAt);
+                try {
+                    command.run();
+                } finally {
+                    onExecution.accept(System.nanoTime() - startedAt);
+                }
             }
         } catch (InterruptedException ex) {
             cancel(command);
@@ -133,6 +155,10 @@ public final class ConcurrencyLimitedExecutorService extends AbstractExecutorSer
 
     public int getMaxAdmittedTasks() {
         return maxAdmittedTasks;
+    }
+
+    public int getAvailableTaskSlots() {
+        return isShutdown() ? 0 : admission.availablePermits();
     }
 
     public long getRejectedTaskCount() {

@@ -12,22 +12,22 @@
     },
     {
       "type": "stat",
-      "title": "HTTP requests / sec",
+      "title": "POST /booking requests / sec",
       "gridPos": {"h": 4, "w": 6, "x": 6, "y": 0},
-      "targets": [{"expr": "sum(rate(http_server_requests_seconds_count{application=\"booking-service\"}[1m]))", "refId": "A"}]
+      "targets": [{"expr": "sum(rate(http_server_requests_seconds_count{application=\"booking-service\",method=\"POST\",uri=\"/booking\"}[30s]))", "refId": "A"}]
     },
     {
       "type": "stat",
-      "title": "HTTP p95",
+      "title": "POST /booking p95",
       "gridPos": {"h": 4, "w": 6, "x": 12, "y": 0},
-      "targets": [{"expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{application=\"booking-service\"}[2m])))", "legendFormat": "p95", "refId": "A"}],
+      "targets": [{"expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{application=\"booking-service\",method=\"POST\",uri=\"/booking\"}[30s])))", "legendFormat": "p95", "refId": "A"}],
       "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []}
     },
     {
       "type": "stat",
-      "title": "HTTP 5xx / sec",
+      "title": "POST /booking 5xx / sec",
       "gridPos": {"h": 4, "w": 6, "x": 18, "y": 0},
-      "targets": [{"expr": "sum(rate(http_server_requests_seconds_count{application=\"booking-service\",status=~\"5..\"}[1m]))", "refId": "A"}]
+      "targets": [{"expr": "sum(rate(http_server_requests_seconds_count{application=\"booking-service\",method=\"POST\",uri=\"/booking\",status=~\"5..\"}[30s]))", "refId": "A"}]
     },
     {
       "type": "timeseries",
@@ -49,9 +49,10 @@
       "title": "Task dispatcher executor",
       "gridPos": {"h": 8, "w": 12, "x": 0, "y": 12},
       "targets": [
-        {"expr": "executor_active_threads{application=\"booking-service\",name=\"booking-task-dispatcher\"}", "legendFormat": "active", "refId": "A"},
-        {"expr": "executor_pool_size_threads{application=\"booking-service\",name=\"booking-task-dispatcher\"}", "legendFormat": "pool", "refId": "B"},
-        {"expr": "executor_queued_tasks{application=\"booking-service\",name=\"booking-task-dispatcher\"}", "legendFormat": "queued", "refId": "C"}
+        {"expr": "booking_task_dispatcher_active_tasks{application=\"booking-service\"}", "legendFormat": "active {{thread_type}}", "refId": "A"},
+        {"expr": "booking_task_dispatcher_max_concurrency{application=\"booking-service\"}", "legendFormat": "active limit {{thread_type}}", "refId": "B"},
+        {"expr": "booking_task_dispatcher_waiting_tasks{application=\"booking-service\"}", "legendFormat": "queued", "refId": "C"},
+        {"expr": "booking_task_dispatcher_queue_capacity{application=\"booking-service\"}", "legendFormat": "queue capacity", "refId": "D"}
       ]
     },
     {
@@ -59,12 +60,10 @@
       "title": "External HTTP executor",
       "gridPos": {"h": 8, "w": 12, "x": 12, "y": 12},
       "targets": [
-        {"expr": "executor_active_threads{application=\"booking-service\",name=\"booking-external-http\"}", "legendFormat": "active {{thread_type}}", "refId": "A"},
-        {"expr": "executor_queued_tasks{application=\"booking-service\",name=\"booking-external-http\"}", "legendFormat": "queued {{thread_type}}", "refId": "B"},
-        {"expr": "rate(executor_completed_tasks_total{application=\"booking-service\",name=\"booking-external-http\"}[1m])", "legendFormat": "completed/sec {{thread_type}}", "refId": "C"},
-        {"expr": "booking_external_http_active_tasks{application=\"booking-service\",thread_type=\"virtual\"}", "legendFormat": "virtual active", "refId": "D"},
-        {"expr": "booking_external_http_waiting_tasks{application=\"booking-service\",thread_type=\"virtual\"}", "legendFormat": "virtual waiting", "refId": "E"},
-        {"expr": "booking_external_http_max_concurrency{application=\"booking-service\",thread_type=\"virtual\"}", "legendFormat": "virtual max concurrency", "refId": "F"}
+        {"expr": "booking_external_http_active_tasks{application=\"booking-service\"}", "legendFormat": "active {{thread_type}}", "refId": "A"},
+        {"expr": "booking_external_http_waiting_tasks{application=\"booking-service\"}", "legendFormat": "waiting {{thread_type}}", "refId": "B"},
+        {"expr": "booking_external_http_max_concurrency{application=\"booking-service\"}", "legendFormat": "concurrency limit {{thread_type}}", "refId": "C"},
+        {"expr": "booking_external_http_max_admitted_tasks{application=\"booking-service\"}", "legendFormat": "admission limit {{thread_type}}", "refId": "D"}
       ]
     },
     {
@@ -95,6 +94,60 @@
       "targets": [
         {"expr": "process_cpu_usage{application=\"booking-service\"}", "legendFormat": "process CPU", "refId": "A"},
         {"expr": "rate(jvm_gc_pause_seconds_sum{application=\"booking-service\"}[1m])", "legendFormat": "GC pause seconds/sec", "refId": "B"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Dispatcher rejections by source / sec",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 36},
+      "targets": [
+        {"expr": "rate(booking_task_dispatcher_submission_rejections_total{application=\"booking-service\"}[30s])", "legendFormat": "{{source}}", "refId": "A"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Task retry decisions / sec",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 36},
+      "targets": [
+        {"expr": "rate(booking_task_retry_decisions_total{application=\"booking-service\"}[30s])", "legendFormat": "{{cause}} / {{outcome}}", "refId": "A"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Mean poll duration and dispatcher queue wait",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 44},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "targets": [
+        {"expr": "rate(booking_task_poller_duration_seconds_sum{application=\"booking-service\"}[30s]) / (rate(booking_task_poller_duration_seconds_count{application=\"booking-service\"}[30s]) > 0)", "legendFormat": "poll duration", "refId": "A"},
+        {"expr": "rate(booking_task_dispatcher_queue_wait_seconds_sum{application=\"booking-service\"}[30s]) / (rate(booking_task_dispatcher_queue_wait_seconds_count{application=\"booking-service\"}[30s]) > 0)", "legendFormat": "wait in dispatcher queue", "refId": "B"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Oldest pending task and outbox event",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 44},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "targets": [
+        {"expr": "booking_task_oldest_pending_age_seconds{application=\"booking-service\"}", "legendFormat": "booking task", "refId": "A"},
+        {"expr": "booking_outbox_oldest_pending_age_seconds{application=\"booking-service\"}", "legendFormat": "booking outbox", "refId": "B"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU quota throttling by container",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 52},
+      "fieldConfig": {"defaults": {"unit": "percentunit"}, "overrides": []},
+      "targets": [
+        {"expr": "sum by (name) (rate(container_cpu_cfs_throttled_periods_total{name=~\"river-park-research-.+\"}[30s])) / (sum by (name) (rate(container_cpu_cfs_periods_total{name=~\"river-park-research-.+\"}[30s])) > 0)", "legendFormat": "{{name}}", "refId": "A"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Memory working set by container",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 52},
+      "fieldConfig": {"defaults": {"unit": "bytes"}, "overrides": []},
+      "targets": [
+        {"expr": "max by (name) (container_memory_working_set_bytes{name=~\"river-park-research-.+\"})", "legendFormat": "{{name}}", "refId": "A"}
       ]
     }
   ],

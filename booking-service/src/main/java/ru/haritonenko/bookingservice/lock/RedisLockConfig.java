@@ -10,6 +10,21 @@ import ru.haritonenko.commonlibs.concurrency.LockWatchdogScheduler;
 public class RedisLockConfig {
 
     @Bean
+    public DefaultRedisScript<Long> redisAcquireScript() {
+       return new DefaultRedisScript<>(
+               """
+            if redis.call('get', KEYS[1]) == ARGV[1] then
+                return redis.call('pexpire', KEYS[1], ARGV[2])
+            end
+            if redis.call('set', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2]) then
+                return 1
+            end
+            return 0
+            """, Long.class
+       );
+    }
+
+    @Bean
     public DefaultRedisScript<Long> redisUnlockScript() {
         return new DefaultRedisScript<>(
                 "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",

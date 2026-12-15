@@ -16,6 +16,7 @@ public class SimpleCircuitBreaker {
 
     private int failureCount;
     private Instant openedAt;
+    private long generation;
 
     public SimpleCircuitBreaker(String serviceName, int failureThreshold, Duration openStateDuration) {
         this(serviceName, failureThreshold, openStateDuration, Clock.systemUTC());
@@ -28,33 +29,40 @@ public class SimpleCircuitBreaker {
         this.clock = clock;
     }
 
-    public synchronized <T> T execute(Supplier<T> action) {
-        if (isOpen()) {
-            throw new ExternalCircuitBreakerOpenException(serviceName);
-        }
+    public <T> T execute(Supplier<T> action) {
+        long admittedGeneration = admit();
+        T result;
         try {
-            T result = action.get();
+            result = action.get();
+        } catch (RuntimeException ex) {
+            recordFailure(admittedGeneration);
+            throw ex;
+        }
+        recordSuccess(admittedGeneration);
+        return result;
+    }
+
+    private synchronized long admit() {
+        if (openedAt != null) {
+            if (openedAt.plus(openStateDuration).isAfter(clock.instant())) {
+                throw new ExternalCircuitBreakerOpenException(serviceName);
+            }
             failureCount = 0;
             openedAt = null;
-            return result;
-        } catch (RuntimeException ex) {
-            failureCount++;
-            if (failureCount >= failureThreshold) {
-                openedAt = clock.instant();
-            }
-            throw ex;
+        }
+        return generation;
+    }
+
+    private synchronized void recordSuccess(long admittedGeneration) {
+        if (generation == admittedGeneration) {
+            failureCount = 0;
         }
     }
 
-    private boolean isOpen() {
-        if (openedAt == null) {
-            return false;
+    private synchronized void recordFailure(long admittedGeneration) {
+        if (generation == admittedGeneration && ++failureCount >= failureThreshold) {
+            openedAt = clock.instant();
+            generation++;
         }
-        if (openedAt.plus(openStateDuration).isAfter(clock.instant())) {
-            return true;
-        }
-        failureCount = 0;
-        openedAt = null;
-        return false;
     }
 }

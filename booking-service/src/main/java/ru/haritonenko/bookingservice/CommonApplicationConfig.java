@@ -1,10 +1,9 @@
 package ru.haritonenko.bookingservice;
 
-import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.Tags;
-import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.FunctionCounter;
-import io.micrometer.core.instrument.binder.jvm.ExecutorServiceMetrics;
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.beans.factory.InitializingBean;
@@ -31,14 +30,28 @@ import ru.haritonenko.bookingservice.tasks.domain.async.dispatcher.config.AsyncB
 import ru.haritonenko.bookingservice.tasks.domain.async.dispatcher.executor.ConcurrencyLimitedExecutorService;
 
 import java.util.TimeZone;
-import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
 @Configuration
-@EnableConfigurationProperties({BookingCacheProperties.class, AsyncBookingTaskDispatcherProperties.class, BookingValidationProperties.class, BookingTariffProperties.class, BookingReviewNotificationProperties.class, BookingReminderNotificationProperties.class, BookingPriceCalendarProperties.class, BookingRoomInventoryProperties.class, BookingPageProperties.class, BookingPromoProperties.class, BookingIdempotencyProperties.class, BookingLockProperties.class, BookingOutboxProperties.class, BookingCancellationProperties.class, BookingCodeProperties.class, PricingProperties.class, BookingWorkModeProperties.class})
+@EnableConfigurationProperties({BookingCacheProperties.class,
+        AsyncBookingTaskDispatcherProperties.class,
+        BookingValidationProperties.class,
+        BookingTariffProperties.class,
+        BookingReviewNotificationProperties.class,
+        BookingReminderNotificationProperties.class,
+        BookingPriceCalendarProperties.class,
+        BookingRoomInventoryProperties.class,
+        BookingPageProperties.class,
+        BookingPromoProperties.class,
+        BookingIdempotencyProperties.class,
+        BookingLockProperties.class,
+        BookingOutboxProperties.class,
+        BookingCancellationProperties.class,
+        BookingCodeProperties.class,
+        PricingProperties.class,
+        BookingWorkModeProperties.class})
 public class CommonApplicationConfig {
 
     @Bean
@@ -61,20 +74,42 @@ public class CommonApplicationConfig {
             AsyncBookingTaskDispatcherProperties properties,
             MeterRegistry meterRegistry
     ) {
-        ExecutorService executor = new ThreadPoolExecutor(
-                properties.getDispatcher().getThreadPoolSize(),
-                properties.getDispatcher().getThreadPoolSize(),
-                0L,
-                TimeUnit.MILLISECONDS,
-                new ArrayBlockingQueue<>(properties.getDispatcher().getQueueCapacity()),
-                new ThreadPoolExecutor.AbortPolicy()
-        );
-        return ExecutorServiceMetrics.monitor(
-                meterRegistry,
-                executor,
-                "booking-task-dispatcher",
-                Tags.of("thread.type", "platform")
-        );
+        var settings = properties.getDispatcher();
+        boolean virtualThreads = settings.isVirtualThreadsEnabled();
+        int concurrency = settings.getThreadPoolSize();
+        int queueCapacity = settings.getQueueCapacity();
+        String threadType = virtualThreads ? "virtual" : "platform";
+        Timer queueWait = Timer.builder("booking_task_dispatcher_queue_wait")
+                .description("Time from admission to execution of a booking task")
+                .tag("thread.type", threadType)
+                .register(meterRegistry);
+        Timer execution = Timer.builder("booking_task_dispatcher_execution")
+                .description("Time a running booking task occupies a dispatcher permit")
+                .tag("thread.type", threadType)
+                .register(meterRegistry);
+        var executor = new ConcurrencyLimitedExecutorService(
+                virtualThreads ? Executors.newVirtualThreadPerTaskExecutor()
+                        : Executors.newFixedThreadPool(concurrency),
+                concurrency, queueCapacity, nanos -> queueWait.record(nanos, TimeUnit.NANOSECONDS),
+                nanos -> execution.record(nanos, TimeUnit.NANOSECONDS));
+        Gauge.builder("booking_task_dispatcher_active_tasks", executor, ConcurrencyLimitedExecutorService::getActiveTaskCount)
+                .tag("thread.type", threadType).register(meterRegistry);
+        Gauge.builder("booking_task_dispatcher_waiting_tasks", executor, ConcurrencyLimitedExecutorService::getWaitingTaskCount)
+                .tag("thread.type", threadType).register(meterRegistry);
+        Gauge.builder("booking_task_dispatcher_max_concurrency", executor, ConcurrencyLimitedExecutorService::getMaxConcurrency)
+                .tag("thread.type", threadType).register(meterRegistry);
+        Gauge.builder("booking_task_dispatcher_queue_capacity", executor,
+                        pool -> pool.getMaxAdmittedTasks() - pool.getMaxConcurrency())
+                .tag("thread.type", threadType).register(meterRegistry);
+        FunctionCounter.builder("booking_task_dispatcher_rejected_tasks", executor,
+                        ConcurrencyLimitedExecutorService::getRejectedTaskCount)
+                .tag("thread.type", threadType).register(meterRegistry);
+        return executor;
+    }
+
+    @Bean(destroyMethod = "shutdown")
+    public ExecutorService bookingHttpTransportExecutor() {
+        return Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("booking-http-transport-", 0).factory());
     }
 
     @Bean(destroyMethod = "shutdown")

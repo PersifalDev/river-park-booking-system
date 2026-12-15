@@ -21,12 +21,15 @@ import java.util.UUID;
 public class BookingClient {
 
     private static final ParameterizedTypeReference<BotPageResponse<BotBookingResponseDto>> BOOKING_PAGE_TYPE =
-            new ParameterizedTypeReference<>() {};
+            new ParameterizedTypeReference<>() {
+            };
 
     private static final ParameterizedTypeReference<PageResponse<RoomCategoryResponseDto>> ROOM_PAGE_TYPE =
-            new ParameterizedTypeReference<>() {};
+            new ParameterizedTypeReference<>() {
+            };
     private static final ParameterizedTypeReference<List<BotTariffResponseDto>> TARIFF_LIST_TYPE =
-            new ParameterizedTypeReference<>() {};
+            new ParameterizedTypeReference<>() {
+            };
 
     private final RestClient bookingRestClient;
 

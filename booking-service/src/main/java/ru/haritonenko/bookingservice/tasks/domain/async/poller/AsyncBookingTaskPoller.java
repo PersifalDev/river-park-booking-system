@@ -15,6 +15,7 @@ import ru.haritonenko.bookingservice.tasks.domain.async.status.AsyncBookingTaskS
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 
@@ -32,6 +33,10 @@ public class AsyncBookingTaskPoller {
 
     @Scheduled(fixedDelayString = "${app.task-execution.poller.poll-interval-ms}")
     public void poll() {
+        bookingMetrics.timeTaskPoll(this::pollOnce);
+    }
+
+    private void pollOnce() {
         log.debug("Starting async booking task polling");
         List<AsyncBookingTaskEntity> tasksBatch = pickTasksForProcessing();
         bookingMetrics.recordTaskPoll(tasksBatch.size());
@@ -47,9 +52,7 @@ public class AsyncBookingTaskPoller {
                 .toList();
         log.info("Picked tasks for polling: count={}, taskIds={}", taskIds.size(), taskIds);
 
-        for (AsyncBookingTaskEntity task : tasksBatch) {
-            taskDispatcher.dispatchTask(task);
-        }
+        taskDispatcher.dispatchPolledTasks(tasksBatch);
     }
 
     @Scheduled(fixedDelayString = "${app.booking.hold-expiration-delay-ms}")
@@ -77,16 +80,21 @@ public class AsyncBookingTaskPoller {
     }
 
     private List<AsyncBookingTaskEntity> pickTasksForProcessing() {
+        int batchSize = Math.min(properties.getBatchSize(), taskDispatcher.availableTaskSlots());
+        if (batchSize == 0) {
+            return List.of();
+        }
         log.debug("Picking tasks for processing");
         return transactionTemplate.execute(status -> {
             List<AsyncBookingTaskEntity> tasks = taskRepository.pickBatchForProcessing(
                     AsyncBookingTaskStatus.NEW.getCode(),
                     AsyncBookingTaskStatus.FAILED_RETRYABLE.getCode(),
                     AsyncBookingTaskStatus.IN_PROGRESS.getCode(),
-                    properties.getBatchSize(),
+                    batchSize,
                     OffsetDateTime.now()
             );
-            OffsetDateTime nextProcessTime = OffsetDateTime.now().plus(properties.getRetryDelay());
+            OffsetDateTime nextProcessTime = OffsetDateTime.now().plus(properties.getProcessingLease())
+                    .truncatedTo(ChronoUnit.MICROS);
             for (AsyncBookingTaskEntity task : tasks) {
                 task.setStatus(AsyncBookingTaskStatus.IN_PROGRESS);
                 task.setNextAttemptAt(nextProcessTime);

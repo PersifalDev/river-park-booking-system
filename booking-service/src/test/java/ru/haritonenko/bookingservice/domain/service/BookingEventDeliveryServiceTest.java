@@ -49,6 +49,19 @@ class BookingEventDeliveryServiceTest {
         verify(outboxService, never()).saveEvent(event);
     }
 
+    @Test
+    void shouldQueueSyncFailureForHttpDelivery() {
+        properties.setWorkMode(WorkMode.SYNC);
+        BookingEvent<BookingPayload> failure = new BookingEvent<>(event.eventId(), BookingEventType.BOOKING_FAILED,
+                event.source(), event.correlationId(), event.createdAt(), event.payload());
+
+        service.submitTerminalFailureForDelivery(failure);
+
+        verify(outboxService).saveHttpBookingEvent(failure);
+        verify(paymentClient, never()).handleBookingEvent(failure);
+        verify(notificationClient, never()).handleBookingEvent(failure);
+    }
+
     private BookingEvent<BookingPayload> bookingEvent() {
         UUID bookingId = UUID.randomUUID();
         return new BookingEvent<>(

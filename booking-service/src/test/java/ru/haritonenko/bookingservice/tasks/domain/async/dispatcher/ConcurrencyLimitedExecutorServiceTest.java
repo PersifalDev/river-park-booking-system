@@ -10,10 +10,12 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -116,6 +118,28 @@ class ConcurrencyLimitedExecutorServiceTest {
             assertTrue(observedConcurrency.stream().allMatch(value -> value <= 2));
         } finally {
             releaseTasks.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void shouldReleaseAdmissionWhenPlatformThreadCannotStart() throws Exception {
+        var failOnce = new AtomicBoolean(true);
+        var failed = new OutOfMemoryError("unable to create native thread");
+        var delegate = Executors.newFixedThreadPool(1, command -> {
+            if (failOnce.getAndSet(false)) {
+                throw failed;
+            }
+            return new Thread(command);
+        });
+        var executor = new ConcurrencyLimitedExecutorService(delegate, 1, 0);
+        try {
+            assertSame(failed, assertThrows(OutOfMemoryError.class, () -> executor.execute(() -> {})));
+            assertEquals(1, executor.getAvailableTaskSlots());
+            assertEquals(0, executor.getWaitingTaskCount());
+            assertEquals(1, executor.getRejectedTaskCount());
+            executor.submit(() -> {}).get(5, TimeUnit.SECONDS);
+        } finally {
             executor.shutdownNow();
         }
     }

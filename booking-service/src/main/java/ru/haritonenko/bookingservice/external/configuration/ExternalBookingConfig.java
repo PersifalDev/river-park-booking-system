@@ -1,6 +1,6 @@
 package ru.haritonenko.bookingservice.external.configuration;
 
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -25,6 +25,7 @@ import ru.haritonenko.commonlibs.security.internal.InternalServiceAuthFilter;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.net.http.HttpClient;
+import java.util.concurrent.Executor;
 
 @Configuration
 @EnableConfigurationProperties({
@@ -34,11 +35,21 @@ import java.net.http.HttpClient;
         NotificationServiceHttpClientProperties.class,
         ExternalCircuitBreakerProperties.class
 })
-@RequiredArgsConstructor
 public class ExternalBookingConfig {
 
     private final RestClient.Builder builder;
     private final ExternalCircuitBreakerProperties circuitBreakerProperties;
+    private final Executor httpTransportExecutor;
+
+    public ExternalBookingConfig(
+            RestClient.Builder builder,
+            ExternalCircuitBreakerProperties circuitBreakerProperties,
+            @Qualifier("bookingHttpTransportExecutor") Executor httpTransportExecutor
+    ) {
+        this.builder = builder;
+        this.circuitBreakerProperties = circuitBreakerProperties;
+        this.httpTransportExecutor = httpTransportExecutor;
+    }
 
     @Value("${app.security.internal-service.token:}")
     private String internalServiceToken;
@@ -74,9 +85,10 @@ public class ExternalBookingConfig {
     private <T> T createClient(HttpClientProperties props, Class<T> clientClass, String serviceName) {
         var httpClient = HttpClient.newBuilder()
                 .connectTimeout(props.getConnectTimeout())
+                .executor(httpTransportExecutor)
                 .build();
 
-        var requestFactory = new JdkClientHttpRequestFactory(httpClient);
+        var requestFactory = new JdkClientHttpRequestFactory(httpClient, httpTransportExecutor);
         requestFactory.setReadTimeout(props.getReadTimeout());
 
         var restClient = builder

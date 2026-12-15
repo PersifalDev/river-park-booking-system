@@ -17,6 +17,7 @@ import ru.haritonenko.bookingservice.domain.exception.BookingTariffNotFoundExcep
 import ru.haritonenko.bookingservice.domain.exception.IllegalBookingStateException;
 import ru.haritonenko.bookingservice.domain.exception.BookingHoldFailedException;
 import ru.haritonenko.bookingservice.external.circuit.exception.ExternalCircuitBreakerOpenException;
+import ru.haritonenko.bookingservice.lock.BookingLockUnavailableException;
 import ru.haritonenko.bookingservice.kafka.outbox.exception.KafkaBookingEventIllegalStateException;
 import ru.haritonenko.bookingservice.kafka.outbox.exception.KafkaEventNotFoundException;
 import ru.haritonenko.bookingservice.tasks.domain.exception.AsyncBookingTaskNotFoundException;
@@ -106,6 +107,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorMessageResponse> handleException(Exception ex) {
         log.error("Unexpected booking service exception", ex);
         return buildErrorResponse(HttpStatus.INTERNAL_SERVER_ERROR, "Internal server error", ex.getClass().getSimpleName());
+    }
+
+    @ExceptionHandler(BookingLockUnavailableException.class)
+    public ResponseEntity<ErrorMessageResponse> handleLockUnavailableException(BookingLockUnavailableException ex) {
+        log.warn("Distributed booking lock is temporarily unavailable", ex);
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "1")
+                .body(new ErrorMessageResponse(ex.getMessage(), ex.getClass().getSimpleName(),
+                        OffsetDateTime.now().toString()));
     }
 
     private ResponseEntity<ErrorMessageResponse> buildErrorResponse(HttpStatus status, String message, String details) {
