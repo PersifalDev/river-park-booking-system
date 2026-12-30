@@ -3,7 +3,6 @@ package ru.haritonenko.bookingservice.lock;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -13,12 +12,9 @@ import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.mock;
 
 @Testcontainers
 class RedisLockAcquisitionIntegrationTest {
-
-    private final DefaultRedisScript<Long> acquireScript = mock(DefaultRedisScript.class);
 
     @Container
     static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7.2.10").withExposedPorts(6379);
@@ -30,7 +26,7 @@ class RedisLockAcquisitionIntegrationTest {
         factory.start();
         try {
             var template = new StringRedisTemplate(factory);
-            var script = acquireScript;
+            var script = new RedisLockConfig().redisAcquireScript();
             var key = List.of("lock:ambiguous-reply");
 
             assertEquals(1L, template.execute(script, key, "owner-one", "30000"));

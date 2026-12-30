@@ -28,7 +28,8 @@ Swagger UI: `http://localhost:8083/swagger-ui.html`
 ```env
 USER_DB_USERNAME=postgres
 USER_DB_PASSWORD=postgres
-USER_DB_URL=jdbc:postgresql://localhost:5435/user_db
+USER_DB_NAME=user_db
+USER_DB_PORT=5435
 USER_SERVER_PORT=8083
 JWT_SECRET_KEY=change-me
 JWT_LIFETIME=86400000

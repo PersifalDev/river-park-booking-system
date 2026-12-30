@@ -6,7 +6,7 @@ $script:ResearchServices = @('user-service', 'catalog-service', 'booking-service
     'notification-service', 'prometheus', 'grafana')
 $script:ResearchDatasetServices = @('user-service', 'catalog-service', 'booking-service', 'payment-service', 'notification-service',
     'kafka', 'booking-postgres', 'catalog-postgres', 'payment-postgres', 'notification-postgres', 'user-postgres',
-    'catalog-service-redis', 'notification-service-redis', 'prometheus', 'kafka-exporter', 'cadvisor')
+    'shared-redis', 'prometheus', 'kafka-exporter', 'cadvisor')
 $script:ResearchUrls = @{ 'user-service' = 'http://127.0.0.1:18083'; 'catalog-service' = 'http://127.0.0.1:18085';
     'booking-service' = 'http://127.0.0.1:18084'; 'payment-service' = 'http://127.0.0.1:18087';
     'notification-service' = 'http://127.0.0.1:18088' }

@@ -40,11 +40,10 @@ Swagger UI: `http://localhost:8085/swagger-ui.html`
 ```env
 POSTGRES_CATALOG_SERVICE_USER=catalog
 POSTGRES_CATALOG_SERVICE_PASSWORD=service
-CATALOG_SERVICE_DB_URL=jdbc:postgresql://localhost:5437/catalogdb
-CATALOG_SERVICE_REDIS_HOST=localhost
+POSTGRES_CATALOG_SERVICE_DB=catalogdb
+POSTGRES_CATALOG_SERVICE_PORT=5437
 CATALOG_SERVICE_REDIS_PORT=6381
-APP_BASE_DIR=./data/static
-CATALOG_PUBLIC_BASE_URL=http://localhost:8085
+JWT_SECRET_KEY=<??? ?? ????, ??? ? user-service>
 ```
 
 ## Запуск

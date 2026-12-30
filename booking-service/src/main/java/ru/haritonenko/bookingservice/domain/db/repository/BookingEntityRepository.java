@@ -4,7 +4,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
-import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Lock;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Query;
@@ -113,52 +112,6 @@ public interface BookingEntityRepository extends JpaRepository<BookingEntity, UU
             ORDER BY b.checkOutDate ASC, b.createdAt ASC
             """)
     List<BookingEntity> findConfirmedBookingsForInventoryRelease(
-            @Param("status") BookingStatus status,
-            @Param("today") LocalDate today
-    );
-
-    @Modifying
-    @Query("""
-            DELETE FROM BookingEntity b
-            WHERE b.status in :statuses
-              AND b.createdAt < :threshold
-            """)
-    int deleteInactiveBookingsCreatedBefore(
-            @Param("statuses") Collection<BookingStatus> statuses,
-            @Param("threshold") OffsetDateTime threshold
-    );
-
-    @Modifying
-    @Query("""
-            DELETE FROM BookingEntity b
-            WHERE b.userId = :userId
-              AND b.status in :statuses
-            """)
-    int deleteInactiveBookingsByUserId(
-            @Param("userId") Long userId,
-            @Param("statuses") Collection<BookingStatus> statuses
-    );
-
-    @Modifying
-    @Query("""
-            DELETE FROM BookingEntity b
-            WHERE b.status = :status
-              AND b.checkOutDate < :thresholdDate
-            """)
-    int deleteCompletedBookingsCheckedOutBefore(
-            @Param("status") BookingStatus status,
-            @Param("thresholdDate") LocalDate thresholdDate
-    );
-
-    @Modifying
-    @Query("""
-            DELETE FROM BookingEntity b
-            WHERE b.userId = :userId
-              AND b.status = :status
-              AND b.checkOutDate <= :today
-            """)
-    int deleteCompletedBookingsByUserId(
-            @Param("userId") Long userId,
             @Param("status") BookingStatus status,
             @Param("today") LocalDate today
     );

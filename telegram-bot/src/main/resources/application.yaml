@@ -3,8 +3,8 @@ spring:
     name: telegram-bot
   data:
     redis:
-      host: ${TELEGRAM_BOT_REDIS_HOST:${CATALOG_SERVICE_REDIS_HOST:localhost}}
-      port: ${TELEGRAM_BOT_REDIS_PORT:${REDIS_CATALOG_SERVICE_PORT:6381}}
+      host: ${TELEGRAM_BOT_REDIS_HOST:localhost}
+      port: ${TELEGRAM_BOT_REDIS_PORT:6381}
       database: ${TELEGRAM_BOT_REDIS_DB:2}
       timeout: ${TELEGRAM_BOT_REDIS_TIMEOUT:2s}
 
@@ -47,8 +47,11 @@ management:
       export:
         enabled: ${OTEL_METRICS_EXPORT_ENABLED:false}
         url: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:http://alloy:4318/v1/metrics}
+  opentelemetry:
     tracing:
-      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://alloy:4318/v1/traces}
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://alloy:4318/v1/traces}
 
 app:
   security:

@@ -1,5 +1,6 @@
 package ru.haritonenko.bookingservice.tasks.domain;
 
+import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -15,7 +16,7 @@ public class BookingCreationModeService {
     private final BookingWorkModeProperties properties;
     private final AsyncBookingTaskDispatcher taskDispatcher;
 
-    public void process(AsyncBookingTaskEntity task) {
+    public void process(@NotNull AsyncBookingTaskEntity task) {
         log.info("Processing booking creation in {} mode: bookingId={}, taskId={}",
                 properties.getWorkMode(),
                 task.getBookingId(),

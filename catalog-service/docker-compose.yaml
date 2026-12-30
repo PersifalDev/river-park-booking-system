@@ -16,12 +16,12 @@ services:
       retries: 5
       start_period: 10s
 
-  catalog-service-redis:
+  shared-redis:
     image: redis:8.4.0
-    container_name: catalog-service-redis
+    container_name: shared-redis
     restart: unless-stopped
     ports:
-      - "${REDIS_CATALOG_SERVICE_PORT:-6381}:6379"
+      - "${CATALOG_SERVICE_REDIS_PORT:-6381}:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -38,19 +38,41 @@ services:
     depends_on:
       catalog-postgres:
         condition: service_healthy
-      catalog-service-redis:
+      shared-redis:
         condition: service_healthy
     ports:
       - "${CATALOG_SERVICE_PORT:-8085}:8085"
     environment:
-      CATALOG_SERVICE_PORT: 8085
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}
+      INTERNAL_SERVICE_TOKEN:
+      SPRINGDOC_API_DOCS_ENABLED:
+      SPRINGDOC_SWAGGER_UI_ENABLED:
+      SPRINGDOC_SWAGGER_UI_PATH:
       CATALOG_SERVICE_DB_URL: jdbc:postgresql://catalog-postgres:5432/${POSTGRES_CATALOG_SERVICE_DB:-catalogdb}
       POSTGRES_CATALOG_SERVICE_USER: ${POSTGRES_CATALOG_SERVICE_USER}
       POSTGRES_CATALOG_SERVICE_PASSWORD: ${POSTGRES_CATALOG_SERVICE_PASSWORD}
-      CATALOG_SERVICE_REDIS_HOST: catalog-service-redis
+      CATALOG_SERVICE_REDIS_HOST: shared-redis
       CATALOG_SERVICE_REDIS_PORT: 6379
+      CATALOG_SERVICE_REDIS_DB:
+      CATALOG_SERVICE_REDIS_TIMEOUT:
       APP_BASE_DIR: /app/data/static
-      CATALOG_PUBLIC_BASE_URL: http://catalog-service:8085
-      SPRING_PROFILES_ACTIVE: dev
+      CATALOG_PUBLIC_BASE_URL: ${CATALOG_PUBLIC_BASE_URL:-http://localhost:${CATALOG_SERVICE_PORT:-8085}}
+      CATALOG_LIQUIBASE_ENABLED:
+      CATALOG_SHOW_SQL:
+      CATALOG_RATE_LIMIT_ENABLED:
+      CATALOG_RATE_LIMIT_WINDOW:
+      CATALOG_RATE_LIMIT_MAX_REQUESTS_PER_WINDOW:
+      CATALOG_RATE_LIMIT_MAX_SEARCH_REQUESTS_PER_WINDOW:
+      CATALOG_ROOM_CATEGORY_DEFAULT_PAGE_SIZE:
+      CATALOG_ROOM_CATEGORY_DEFAULT_PAGE_NUMBER:
+      CATALOG_SERVICES_DEFAULT_PAGE_SIZE:
+      CATALOG_SERVICES_DEFAULT_PAGE_NUMBER:
+      CATEGORY_SERVICE_CACHE_DEFAULT_TTL:
+      CATEGORY_SERVICE_CACHE_CATEGORIES_TTL:
+      CATEGORY_SERVICE_CACHE_SERVICES_TTL:
+      CATEGORY_SERVICE_CACHE_PHOTOS_TTL:
+      LOGGING_LEVEL_ORG_HIBERNATE_SQL:
+      LOGGING_LEVEL_ORG_HIBERNATE_BIND:
     volumes:
       - ../data/static:/app/data/static

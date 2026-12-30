@@ -31,9 +31,9 @@ public class ServiceItemService {
     private final ServiceItemEntityToDomainMapper entityToDomainMapper;
     private final ServiceItemPhotoService photoService;
 
-    @Value("${app.roomCategory.default-page-number}")
+    @Value("${app.services.default-page-number}")
     private int defaultPageNumber;
-    @Value("${app.roomCategory.default-page-size}")
+    @Value("${app.services.default-page-size}")
     private int defaultPageSize;
 
     @Cacheable(value = "servicesPages", key = "(#pageFilter == null || #pageFilter.pageNumber == null ? 0 : #pageFilter.pageNumber) + ':' + (#pageFilter == null || #pageFilter.pageSize == null ? 10 : #pageFilter.pageSize)")

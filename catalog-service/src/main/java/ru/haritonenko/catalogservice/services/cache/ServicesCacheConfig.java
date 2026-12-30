@@ -27,9 +27,9 @@ import java.util.Map;
 public class ServicesCacheConfig {
 
 
-    @Value("${app.cache.default-ttl:30s}")
+    @Value("${RoomCategoryCacheProperties:30s}")
     private Duration defaultTtl;
-    @Value("${app.cache.services-ttl:30s}")
+    @Value("${RoomCategoryCacheProperties:30s}")
     private Duration servicesTtl;
 
     @Bean

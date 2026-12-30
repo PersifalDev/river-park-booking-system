@@ -183,8 +183,8 @@ class BookingControllerTest extends AbstractIntegrationTest {
                 .andDo(print())
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()").value(2))
-                .andExpect(jsonPath("$.content[0].status").value(BookingStatus.HOLD.getValue()))
-                .andExpect(jsonPath("$.content[1].status").value(BookingStatus.CONFIRMED.getValue()));
+                .andExpect(jsonPath("$.content[0].status").value(BookingStatus.CONFIRMED.getValue()))
+                .andExpect(jsonPath("$.content[1].status").value(BookingStatus.HOLD.getValue()));
     }
 
     @Test

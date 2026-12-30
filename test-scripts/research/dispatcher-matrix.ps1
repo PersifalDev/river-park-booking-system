@@ -71,12 +71,12 @@ function Remove-CompletedMatrixDataset([string]$RunDirectory) {
     }
     $services = @('booking-service','user-service','catalog-service','payment-service','notification-service',
         'user-postgres','catalog-postgres','booking-postgres','payment-postgres','notification-postgres',
-        'catalog-service-redis','notification-service-redis','kafka','kafka-exporter')
+        'shared-redis','kafka','kafka-exporter')
     $env:RESEARCH_DATASET_ID = $result.runId
     try {
         Invoke-ResearchCompose -Arguments (@('stop') + $services)
         Invoke-ResearchCompose -Arguments (@('rm','--force','-v') + $services)
-        foreach ($suffix in 'user_postgres','catalog_postgres','booking_postgres','payment_postgres','notification_postgres','catalog_redis','notification_redis') {
+        foreach ($suffix in 'user_postgres','catalog_postgres','booking_postgres','payment_postgres','notification_postgres','catalog_redis') {
             $name = "river-park-research-$($result.runId)-infra_${suffix}_data"
             & docker volume rm $name | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "Cannot recycle matrix volume $name" }

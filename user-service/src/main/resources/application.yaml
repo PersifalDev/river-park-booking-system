@@ -2,7 +2,7 @@ spring:
   application:
     name: user-service
   datasource:
-    url: ${USER_DB_URL:jdbc:postgresql://localhost:5435/user_db}
+    url: ${USER_DB_URL:jdbc:postgresql://localhost:${USER_DB_PORT:5435}/${USER_DB_NAME:user_db}}
     username: ${USER_DB_USERNAME}
     password: ${USER_DB_PASSWORD}
     hikari:
@@ -65,8 +65,11 @@ management:
       export:
         enabled: ${OTEL_METRICS_EXPORT_ENABLED:false}
         url: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:http://alloy:4318/v1/metrics}
+  opentelemetry:
     tracing:
-      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://alloy:4318/v1/traces}
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://alloy:4318/v1/traces}
 
 app:
   security:

@@ -2,8 +2,14 @@ spring:
   application:
     name: booking-service
 
+  task:
+    scheduling:
+      pool:
+        size: ${BOOKING_SCHEDULER_POOL_SIZE:4}
+      thread-name-prefix: booking-scheduler-
+
   datasource:
-    url: ${BOOKING_DB_URL:jdbc:postgresql://localhost:5436/booking_db}
+    url: ${BOOKING_DB_URL:jdbc:postgresql://localhost:${BOOKING_DB_PORT:5436}/${BOOKING_DB_NAME:booking_db}}
     username: ${BOOKING_DB_USERNAME}
     password: ${BOOKING_DB_PASSWORD}
     hikari:
@@ -26,8 +32,8 @@ spring:
 
   data:
     redis:
-      host: ${BOOKING_SERVICE_REDIS_HOST:${CATALOG_SERVICE_REDIS_HOST:${REDIS_HOST:localhost}}}
-      port: ${BOOKING_SERVICE_REDIS_PORT:${REDIS_CATALOG_SERVICE_PORT:${REDIS_PORT:6381}}}
+      host: ${BOOKING_SERVICE_REDIS_HOST:localhost}
+      port: ${BOOKING_SERVICE_REDIS_PORT:6381}
       database: ${BOOKING_SERVICE_REDIS_DB:3}
       timeout: ${BOOKING_SERVICE_REDIS_TIMEOUT:2s}
       repositories:
@@ -62,7 +68,6 @@ openapi:
 jwt:
   secret-key: ${JWT_SECRET_KEY:river-park-local-dev-secret-key-32}
   lifetime: ${JWT_LIFETIME:86400000}
-  refresh-lifetime: ${JWT_REFRESH_LIFETIME:2592000000}
 
 management:
   endpoints:
@@ -87,8 +92,11 @@ management:
       export:
         enabled: ${OTEL_METRICS_EXPORT_ENABLED:false}
         url: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:http://alloy:4318/v1/metrics}
+  opentelemetry:
     tracing:
-      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://alloy:4318/v1/traces}
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://alloy:4318/v1/traces}
 
 app:
   security:
@@ -135,7 +143,6 @@ app:
       retry-delay: ${BOOKING_TASK_RETRY_DELAY:30s}
       processing-lease: ${BOOKING_TASK_PROCESSING_LEASE:30s}
       research-retry-first-attempt: ${RESEARCH_RETRY_FIRST_ATTEMPT:false}
-      scheduler-delay: ${BOOKING_TASK_SCHEDULER_DELAY:10s}
       hold-ttl: ${BOOKING_HOLD_TTL:15m}
       external-call-timeout: ${BOOKING_TASK_EXTERNAL_CALL_TIMEOUT:5s}
       initial-attempts: ${BOOKING_TASK_INITIAL_ATTEMPTS:0}
@@ -175,6 +182,7 @@ app:
         promo-prefix: '${BOOKING_REVIEW_NOTIFICATION_PROMO_PREFIX:Ваш промокод на следующее заселение: }'
     cache:
       ttl: ${BOOKING_CACHE_TTL:5m}
+      hold-ttl: ${BOOKING_CACHE_HOLD_TTL:30s}
     lock:
       enabled: ${BOOKING_LOCK_ENABLED:true}
       wait-time: ${BOOKING_LOCK_WAIT_TIME:3s}
@@ -229,8 +237,7 @@ app:
     poller:
       poll-interval-ms: ${TASK_EXEC_POOL_INTERVAL_MS:500}
       batch-size: ${TASK_EXEC_POOL_BATCH_SIZE:50}
-      processing-lease: ${BOOKING_TASK_PROCESSING_LEASE:${TASK_EXEC_POOL_RETRY_DELAY_S:30s}}
-      default-attempts: ${TASK_EXEC_POOL_DEFAULT_ATTEMPTS:1}
+      processing-lease: ${app.booking.task.processing-lease}
 
 
 

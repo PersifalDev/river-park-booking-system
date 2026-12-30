@@ -20,7 +20,7 @@ import ru.haritonenko.catalogservice.photo.category.domain.exception.PhotoNotFou
 import ru.haritonenko.catalogservice.photo.category.domain.mapper.RoomCategoryPhotoEntityToDomainMapper;
 import ru.haritonenko.catalogservice.photo.category.domain.type.RoomCategoryPhotoType;
 import ru.haritonenko.catalogservice.photo.category.loader.RoomCategoryPhotoLoader;
-import ru.haritonenko.catalogservice.config.properties.cache.CacheProperties;
+import ru.haritonenko.catalogservice.category.cache.config.props.RoomCategoryCacheProperties;
 import ru.haritonenko.commonlibs.utils.pages.CommonPageable;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -44,7 +44,7 @@ public class RoomCategoryPhotoService {
     private final RedisTemplate<String, RoomCategoryPhoto> redisTemplate;
     private final StringRedisTemplate stringRedisTemplate;
     private final ObjectMapper objectMapper;
-    private final CacheProperties cacheProperties;
+    private final RoomCategoryCacheProperties roomCategoryCacheProperties;
 
     @Value("${app.roomCategory.default-page-number}")
     private int defaultPageNumber;
@@ -58,7 +58,7 @@ public class RoomCategoryPhotoService {
             RedisTemplate<String, RoomCategoryPhoto> redisTemplate,
             @Qualifier("stringPhotoRedisTemplate") StringRedisTemplate stringRedisTemplate,
             ObjectMapper objectMapper,
-            CacheProperties cacheProperties
+            RoomCategoryCacheProperties roomCategoryCacheProperties
     ) {
         this.loader = loader;
         this.mapper = mapper;
@@ -66,7 +66,7 @@ public class RoomCategoryPhotoService {
         this.redisTemplate = redisTemplate;
         this.stringRedisTemplate = stringRedisTemplate;
         this.objectMapper = objectMapper;
-        this.cacheProperties = cacheProperties;
+        this.roomCategoryCacheProperties = roomCategoryCacheProperties;
     }
 
     public RoomCategoryPhoto getMainPhotoByCategoryId(Long categoryId) {
@@ -114,7 +114,7 @@ public class RoomCategoryPhotoService {
             redisTemplate.opsForValue().set(
                     key,
                     updatedPhotoWithValidatedPath,
-                    cacheProperties.photosTtl()
+                    roomCategoryCacheProperties.photosTtl()
             );
         } catch (RedisConnectionFailureException ex) {
             log.warn("Redis unavailable during write, key={}", key, ex);
@@ -272,7 +272,7 @@ public class RoomCategoryPhotoService {
             stringRedisTemplate.opsForValue().set(
                     cacheKey,
                     objectMapper.writeValueAsString(cachedPage),
-                    cacheProperties.photosTtl()
+                    roomCategoryCacheProperties.photosTtl()
             );
         } catch (RedisConnectionFailureException exception) {
             log.warn("Redis unavailable during photo page write. key={}", cacheKey, exception);

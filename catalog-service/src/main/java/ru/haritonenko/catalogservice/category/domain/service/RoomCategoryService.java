@@ -5,13 +5,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
-import org.springframework.data.redis.RedisConnectionFailureException;
-import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.haritonenko.catalogservice.category.api.dto.filter.RoomCategoryPageFilter;
 import ru.haritonenko.catalogservice.category.api.dto.filter.RoomCategorySearchRequestDto;
-import ru.haritonenko.catalogservice.config.properties.cache.CacheProperties;
+import ru.haritonenko.catalogservice.category.cache.service.RoomCategoryCacheService;
 import ru.haritonenko.catalogservice.category.domain.RoomCategory;
 import ru.haritonenko.catalogservice.category.domain.db.entity.RoomCategoryEntity;
 import ru.haritonenko.catalogservice.category.domain.db.repository.RoomCategoryEntityRepository;
@@ -35,13 +33,10 @@ import static java.util.Objects.nonNull;
 @RequiredArgsConstructor
 public class RoomCategoryService {
 
-    private static final String CACHE_KEY_PREFIX = "room-category-:";
-
     private final RoomCategoryEntityRepository roomCategoryRepository;
     private final RoomCategoryPhotoService photoService;
     private final RoomCategoryEntityToDomainMapper mapper;
-    private final RedisTemplate<String, RoomCategory> redisCategoryTemplate;
-    private final CacheProperties cacheProperties;
+    private final RoomCategoryCacheService cacheService;
 
     @Value("${app.roomCategory.default-page-number}")
     private int defaultPageNumber;
@@ -73,49 +68,20 @@ public class RoomCategoryService {
     }
 
     private RoomCategory loadRoomCategory(Long roomCategoryId) {
-        log.info("Getting room category by id={} from cache", roomCategoryId);
-
-        String key = CACHE_KEY_PREFIX + roomCategoryId;
-        try{
-            var roomCategoryFromCache = redisCategoryTemplate.opsForValue()
-                    .get(key);
-            if(nonNull(roomCategoryFromCache)){
-                log.info("Room with id={}, successfully found from cache",roomCategoryFromCache.id());
-                return roomCategoryFromCache;
-            }
-        }
-        catch(RedisConnectionFailureException ex){
-            log.warn(
-                    "Redis unavailable during read, fallback to DB. key={}",
-                    key, ex
-            );
+        RoomCategory cachedCategory = cacheService.getRoomCategoryFromCache(roomCategoryId);
+        if (nonNull(cachedCategory)) {
+            return cachedCategory;
         }
 
-        log.info("Getting room category by id={} from db", roomCategoryId);
+        log.debug("Loading room category from database, id={}", roomCategoryId);
         var roomCategoryEntity = roomCategoryRepository.findCategoryById(roomCategoryId)
                 .orElseThrow(() -> {
                     log.warn("Room category with id={} wasn't found", roomCategoryId);
                     return new RoomCategoryNotFoundException("No found room category by id = %s".formatted(roomCategoryId));
                 });
 
-        var category = mapper.toDomain(roomCategoryEntity);
-        log.info("Room Category with id={} was successfully found from bd", roomCategoryEntity.getId());
-
-        try {
-            log.info("Saving room category by id={} in cache", roomCategoryId);
-            redisCategoryTemplate.opsForValue().set(
-                    key,
-                    category,
-                    cacheProperties.categoriesTtl()
-            );
-        }
-         catch(RedisConnectionFailureException ex){
-                log.warn(
-                        "Redis unavailable during read, fallback to DB. key={}",
-                        key, ex
-                );
-            }
-
+        RoomCategory category = mapper.toDomain(roomCategoryEntity);
+        cacheService.cacheRoomCategory(category);
         return category;
     }
 

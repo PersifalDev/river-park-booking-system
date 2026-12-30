@@ -3,7 +3,7 @@ spring:
     name: notification-service
 
   datasource:
-    url: ${NOTIFICATION_DB_URL:jdbc:postgresql://localhost:5439/notification_db}
+    url: ${NOTIFICATION_DB_URL:jdbc:postgresql://localhost:${NOTIFICATION_DB_PORT:5439}/${NOTIFICATION_DB_NAME:notification_db}}
     username: ${NOTIFICATION_DB_USERNAME}
     password: ${NOTIFICATION_DB_PASSWORD}
 
@@ -43,8 +43,6 @@ openapi:
 
 jwt:
   secret-key: ${JWT_SECRET_KEY:river-park-local-dev-secret-key-32}
-  lifetime: ${JWT_LIFETIME:86400000}
-  refresh-lifetime: ${JWT_REFRESH_LIFETIME:2592000000}
 
 management:
   endpoints:
@@ -69,8 +67,11 @@ management:
       export:
         enabled: ${OTEL_METRICS_EXPORT_ENABLED:false}
         url: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:http://alloy:4318/v1/metrics}
+  opentelemetry:
     tracing:
-      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://alloy:4318/v1/traces}
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://alloy:4318/v1/traces}
 
 app:
   security:

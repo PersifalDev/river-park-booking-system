@@ -38,6 +38,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BookingRepositoriesIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
+    private BookingCleanupRepository cleanup;
+
+    @Autowired
     private BookingEntityRepository bookingRepository;
 
     @Autowired
@@ -83,6 +86,29 @@ class BookingRepositoriesIntegrationTest extends AbstractIntegrationTest {
         roomBlockRepository.deleteAll();
         roomRepository.deleteAll();
         bookingRepository.flush();
+    }
+
+    @Test
+    void returnsOnlyRowsActuallyDeletedAtEachCutoff() {
+        var failed = bookingRepository.saveAndFlush(booking(1L, BookingStatus.FAILED, null));
+        var confirmed = bookingRepository.saveAndFlush(booking(1L, BookingStatus.CONFIRMED, null));
+        var other = bookingRepository.saveAndFlush(booking(2L, BookingStatus.CONFIRMED, null));
+        var hold = bookingRepository.saveAndFlush(booking(2L, BookingStatus.HOLD, OffsetDateTime.now().plusMinutes(10)));
+
+        assertTrue(cleanup.deleteInactiveBefore(OffsetDateTime.now().minusDays(1)).isEmpty());
+        var inactive = cleanup.deleteInactiveBefore(OffsetDateTime.now().plusDays(1));
+        assertEquals(List.of(new BookingCleanupRepository.DeletedBooking(
+                failed.getId(), 1L, BookingStatus.FAILED, failed.getCheckOutDate())), inactive);
+
+        LocalDate checkout = confirmed.getCheckOutDate();
+        assertTrue(cleanup.deleteCompletedBefore(checkout).isEmpty());
+        assertTrue(cleanup.deleteCompletedForUser(1L, checkout.minusDays(1)).isEmpty());
+        assertEquals(List.of(new BookingCleanupRepository.DeletedBooking(
+                confirmed.getId(), 1L, BookingStatus.CONFIRMED, checkout)), cleanup.deleteCompletedForUser(1L, checkout));
+        assertEquals(List.of(new BookingCleanupRepository.DeletedBooking(
+                other.getId(), 2L, BookingStatus.CONFIRMED, checkout)), cleanup.deleteCompletedBefore(checkout.plusDays(1)));
+        assertEquals(1, bookingRepository.count());
+        assertTrue(bookingRepository.existsById(hold.getId()));
     }
 
     @Test

@@ -4,16 +4,28 @@ services:
       context: ..
       dockerfile: telegram-bot/Dockerfile
     container_name: telegram-bot
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
     ports:
       - "${TELEGRAM_BOT_PORT:-8086}:8086"
     environment:
-      TELEGRAM_BOT_PORT: 8086
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      INTERNAL_SERVICE_TOKEN:
+      SPRINGDOC_API_DOCS_ENABLED:
+      SPRINGDOC_SWAGGER_UI_ENABLED:
+      SPRINGDOC_SWAGGER_UI_PATH:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
-      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-river_park_booking_bot}
-      TELEGRAM_ADMIN_CONTACT: ${TELEGRAM_ADMIN_CONTACT:-+79130000000}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME}
+      TELEGRAM_ADMIN_CONTACT: ${TELEGRAM_ADMIN_CONTACT}
+      NOTIFICATION_POLL_INTERVAL_MS:
+      USER_SERVICE_URL: ${USER_SERVICE_URL:-http://host.docker.internal:8083}
       CATALOG_SERVICE_URL: ${CATALOG_SERVICE_URL:-http://host.docker.internal:8085}
       BOOKING_SERVICE_URL: ${BOOKING_SERVICE_URL:-http://host.docker.internal:8084}
       PAYMENT_SERVICE_URL: ${PAYMENT_SERVICE_URL:-http://host.docker.internal:8087}
-      USER_SERVICE_URL: ${USER_SERVICE_URL:-http://host.docker.internal:8083}
-      SPRING_PROFILES_ACTIVE: dev
+      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://host.docker.internal:8088}
+      TELEGRAM_BOT_REDIS_HOST: ${TELEGRAM_BOT_REDIS_HOST:-host.docker.internal}
+      TELEGRAM_BOT_REDIS_PORT: ${TELEGRAM_BOT_REDIS_PORT:-6381}
+      TELEGRAM_BOT_REDIS_DB:
+      TELEGRAM_BOT_REDIS_TIMEOUT:
+      LOGGING_LEVEL_RU_HARITONENKO_TELEGRAMBOT:

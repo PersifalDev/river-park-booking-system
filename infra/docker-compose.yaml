@@ -30,6 +30,33 @@ x-observability-limits: &observability-limits
   memswap_limit: 384m
   pids_limit: 128
 
+# Unset pass-through keys use the defaults from each application's YAML.
+x-java-environment: &java-environment
+  SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+  INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-river-park-local-internal-token-change-me}
+  JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=20 -XX:ActiveProcessorCount=1 -XX:+UseSerialGC}
+  OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+  OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:
+  TRACING_SAMPLING_PROBABILITY:
+  LOGGING_STRUCTURED_FORMAT_CONSOLE:
+  OTEL_METRICS_EXPORT_ENABLED:
+  SPRINGDOC_API_DOCS_ENABLED:
+  SPRINGDOC_SWAGGER_UI_ENABLED:
+  SPRINGDOC_SWAGGER_UI_PATH:
+
+x-api-environment: &api-environment
+  <<: *java-environment
+  HTTP_LATENCY_HISTOGRAM_ENABLED:
+  JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}
+
+x-kafka-environment: &kafka-environment
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  BOOKING_EVENTS_TOPIC:
+  PAYMENT_EVENTS_TOPIC:
+  CONSUMER_TRUSTED_PACKAGES:
+
 services:
   kafka:
     image: ${KAFKA_IMAGE}
@@ -232,7 +259,7 @@ services:
     <<: *postgres-limits
     restart: unless-stopped
     ports:
-      - "${USER_DB_PORT}:5432"
+      - "${USER_DB_PORT:-5435}:5432"
     environment:
       POSTGRES_USER: ${USER_DB_USERNAME}
       POSTGRES_PASSWORD: ${USER_DB_PASSWORD}
@@ -257,7 +284,7 @@ services:
     <<: *postgres-limits
     restart: unless-stopped
     ports:
-      - "${POSTGRES_CATALOG_SERVICE_PORT}:5432"
+      - "${POSTGRES_CATALOG_SERVICE_PORT:-5437}:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_CATALOG_SERVICE_USER}
       POSTGRES_PASSWORD: ${POSTGRES_CATALOG_SERVICE_PASSWORD}
@@ -285,7 +312,7 @@ services:
     memswap_limit: ${BOOKING_POSTGRES_MEMORY_LIMIT:-384m}
     restart: unless-stopped
     ports:
-      - "${BOOKING_DB_PORT}:5432"
+      - "${BOOKING_DB_PORT:-5436}:5432"
     environment:
       POSTGRES_USER: ${BOOKING_DB_USERNAME}
       POSTGRES_PASSWORD: ${BOOKING_DB_PASSWORD}
@@ -310,7 +337,7 @@ services:
     <<: *postgres-limits
     restart: unless-stopped
     ports:
-      - "${PAYMENT_DB_PORT}:5432"
+      - "${PAYMENT_DB_PORT:-5438}:5432"
     environment:
       POSTGRES_USER: ${PAYMENT_DB_USERNAME}
       POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD}
@@ -335,7 +362,7 @@ services:
     <<: *postgres-limits
     restart: unless-stopped
     ports:
-      - "${NOTIFICATION_DB_PORT}:5432"
+      - "${NOTIFICATION_DB_PORT:-5439}:5432"
     environment:
       POSTGRES_USER: ${NOTIFICATION_DB_USERNAME}
       POSTGRES_PASSWORD: ${NOTIFICATION_DB_PASSWORD}
@@ -354,36 +381,16 @@ services:
         max-size: "10m"
         max-file: "3"
 
-  catalog-service-redis:
+  shared-redis:
     image: redis:8.2-alpine
-    container_name: catalog-service-redis
+    container_name: shared-redis
     <<: *redis-limits
     restart: unless-stopped
     ports:
-      - "${REDIS_CATALOG_SERVICE_PORT}:6379"
+      - "${SHARED_REDIS_PORT:-6381}:6379"
     volumes:
+      # Keep the original volume so that the service rename preserves existing Redis data.
       - infra_catalog_redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      start_period: 10s
-      retries: 5
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  notification-service-redis:
-    image: redis:8.2-alpine
-    container_name: notification-service-redis
-    <<: *redis-limits
-    restart: unless-stopped
-    ports:
-      - "${REDIS_NOTIFICATION_SERVICE_PORT}:6379"
-    volumes:
-      - infra_notification_redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -407,26 +414,15 @@ services:
       user-postgres:
         condition: service_healthy
     ports:
-      - "${USER_SERVER_PORT}:8083"
-    env_file:
-      - .env
+      - "${USER_SERVER_PORT:-8083}:8083"
     environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE}
+      <<: *api-environment
+      JWT_LIFETIME:
+      JWT_REFRESH_LIFETIME:
       USER_DB_URL: jdbc:postgresql://user-postgres:5432/${USER_DB_NAME}
       USER_DB_USERNAME: ${USER_DB_USERNAME}
       USER_DB_PASSWORD: ${USER_DB_PASSWORD}
-      USER_SERVER_PORT: ${USER_SERVER_PORT}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
-      JWT_LIFETIME: ${JWT_LIFETIME}
-      JWT_REFRESH_LIFETIME: ${JWT_REFRESH_LIFETIME:-2592000000}
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-river-park-local-internal-token-change-me}
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=20 -XX:ActiveProcessorCount=1 -XX:+UseSerialGC}
-      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
-      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: http://alloy:4318/v1/metrics
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://alloy:4318/v1/traces
-      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
-      LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOGGING_STRUCTURED_FORMAT_CONSOLE:-ecs}
+      LOGGING_LEVEL_RU_HARITONENKO_USERSERVICE:
     logging:
       driver: json-file
       options:
@@ -443,31 +439,37 @@ services:
     depends_on:
       catalog-postgres:
         condition: service_healthy
-      catalog-service-redis:
+      shared-redis:
         condition: service_healthy
     ports:
-      - "${CATALOG_SERVICE_PORT}:8085"
-    env_file:
-      - .env
+      - "${CATALOG_SERVICE_PORT:-8085}:8085"
     environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE}
-      CATALOG_SERVICE_PORT: ${CATALOG_SERVICE_PORT}
+      <<: *api-environment
       CATALOG_SERVICE_DB_URL: jdbc:postgresql://catalog-postgres:5432/${POSTGRES_CATALOG_SERVICE_DB}
       POSTGRES_CATALOG_SERVICE_USER: ${POSTGRES_CATALOG_SERVICE_USER}
       POSTGRES_CATALOG_SERVICE_PASSWORD: ${POSTGRES_CATALOG_SERVICE_PASSWORD}
-      CATALOG_SERVICE_REDIS_HOST: catalog-service-redis
+      CATALOG_SERVICE_REDIS_HOST: shared-redis
       CATALOG_SERVICE_REDIS_PORT: 6379
-      CATALOG_RATE_LIMIT_ENABLED: ${CATALOG_RATE_LIMIT_ENABLED:-true}
+      CATALOG_SERVICE_REDIS_DB: 1
+      CATALOG_SERVICE_REDIS_TIMEOUT:
       APP_BASE_DIR: /app/data/static
-      CATALOG_PUBLIC_BASE_URL: ${CATALOG_PUBLIC_BASE_URL}
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-river-park-local-internal-token-change-me}
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=20 -XX:ActiveProcessorCount=1 -XX:+UseSerialGC}
-      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
-      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: http://alloy:4318/v1/metrics
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://alloy:4318/v1/traces
-      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
-      LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOGGING_STRUCTURED_FORMAT_CONSOLE:-ecs}
+      CATALOG_PUBLIC_BASE_URL: ${CATALOG_PUBLIC_BASE_URL:-http://catalog-service:8085}
+      CATALOG_LIQUIBASE_ENABLED:
+      CATALOG_SHOW_SQL:
+      CATALOG_RATE_LIMIT_ENABLED:
+      CATALOG_RATE_LIMIT_WINDOW:
+      CATALOG_RATE_LIMIT_MAX_REQUESTS_PER_WINDOW:
+      CATALOG_RATE_LIMIT_MAX_SEARCH_REQUESTS_PER_WINDOW:
+      CATALOG_ROOM_CATEGORY_DEFAULT_PAGE_SIZE:
+      CATALOG_ROOM_CATEGORY_DEFAULT_PAGE_NUMBER:
+      CATALOG_SERVICES_DEFAULT_PAGE_SIZE:
+      CATALOG_SERVICES_DEFAULT_PAGE_NUMBER:
+      CATEGORY_SERVICE_CACHE_DEFAULT_TTL:
+      CATEGORY_SERVICE_CACHE_CATEGORIES_TTL:
+      CATEGORY_SERVICE_CACHE_SERVICES_TTL:
+      CATEGORY_SERVICE_CACHE_PHOTOS_TTL:
+      LOGGING_LEVEL_ORG_HIBERNATE_SQL:
+      LOGGING_LEVEL_ORG_HIBERNATE_BIND:
     volumes:
       - ../data/static:/app/data/static
     logging:
@@ -491,56 +493,72 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
-      catalog-service-redis:
+      shared-redis:
         condition: service_healthy
       user-service:
         condition: service_started
       catalog-service:
         condition: service_started
     ports:
-      - "${BOOKING_SERVER_PORT}:8084"
-    env_file:
-      - .env
+      - "${BOOKING_SERVER_PORT:-8084}:8084"
     environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE}
+      <<: [*api-environment, *kafka-environment]
+      JWT_LIFETIME:
       BOOKING_DB_URL: jdbc:postgresql://booking-postgres:5432/${BOOKING_DB_NAME}
       BOOKING_DB_USERNAME: ${BOOKING_DB_USERNAME}
       BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD}
-      BOOKING_SERVER_PORT: ${BOOKING_SERVER_PORT}
       WORK_MODE: ${WORK_MODE:-ASYNC}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
-      JWT_LIFETIME: ${JWT_LIFETIME}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      BOOKING_PAYMENT_EVENTS_GROUP_ID: ${BOOKING_PAYMENT_EVENTS_GROUP_ID:-booking-payment-events-group}
-      USER_SERVICE_BASE_URL: http://user-service:${USER_SERVER_PORT}
-      CATALOG_SERVICE_BASE_URL: http://catalog-service:${CATALOG_SERVICE_PORT}
-      PAYMENT_SERVICE_BASE_URL: http://payment-service:${PAYMENT_SERVER_PORT}
-      NOTIFICATION_SERVICE_BASE_URL: http://notification-service:${NOTIFICATION_SERVER_PORT}
-      BOOKING_SERVICE_REDIS_HOST: catalog-service-redis
+      BOOKING_SCHEDULER_POOL_SIZE: ${BOOKING_SCHEDULER_POOL_SIZE:-4}
+      NOTIFICATION_EVENTS_TOPIC:
+      BOOKING_PAYMENT_EVENTS_GROUP_ID:
+      USER_SERVICE_BASE_URL: http://user-service:8083
+      CATALOG_SERVICE_BASE_URL: http://catalog-service:8085
+      PAYMENT_SERVICE_BASE_URL: http://payment-service:8087
+      NOTIFICATION_SERVICE_BASE_URL: http://notification-service:8088
+      BOOKING_SERVICE_REDIS_HOST: shared-redis
       BOOKING_SERVICE_REDIS_PORT: 6379
       BOOKING_SERVICE_REDIS_DB: 3
-      BOOKING_EXTERNAL_HTTP_VIRTUAL_THREADS_ENABLED: ${BOOKING_EXTERNAL_HTTP_VIRTUAL_THREADS_ENABLED:-true}
-      BOOKING_RATE_LIMIT_ENABLED: ${BOOKING_RATE_LIMIT_ENABLED:-true}
-      BOOKING_TASK_DISPATCHER_THREAD_POOL_SIZE: ${BOOKING_TASK_DISPATCHER_THREAD_POOL_SIZE:-16}
-      BOOKING_TASK_DISPATCHER_VIRTUAL_THREADS_ENABLED: ${BOOKING_TASK_DISPATCHER_VIRTUAL_THREADS_ENABLED:-false}
-      BOOKING_TASK_DISPATCHER_QUEUE_CAPACITY: ${BOOKING_TASK_DISPATCHER_QUEUE_CAPACITY:-30}
-      BOOKING_EXTERNAL_HTTP_PLATFORM_THREAD_POOL_SIZE: ${BOOKING_EXTERNAL_HTTP_PLATFORM_THREAD_POOL_SIZE:-32}
-      BOOKING_EXTERNAL_HTTP_PLATFORM_QUEUE_CAPACITY: ${BOOKING_EXTERNAL_HTTP_PLATFORM_QUEUE_CAPACITY:-64}
-      BOOKING_EXTERNAL_HTTP_VIRTUAL_MAX_CONCURRENCY: ${BOOKING_EXTERNAL_HTTP_VIRTUAL_MAX_CONCURRENCY:-32}
-      BOOKING_DB_MAX_POOL_SIZE: ${BOOKING_DB_MAX_POOL_SIZE:-16}
-      BOOKING_DB_MIN_IDLE: ${BOOKING_DB_MIN_IDLE:-2}
-      TASK_EXEC_POOL_INTERVAL_MS: ${TASK_EXEC_POOL_INTERVAL_MS:-500}
-      TASK_EXEC_POOL_BATCH_SIZE: ${TASK_EXEC_POOL_BATCH_SIZE:-50}
-      BOOKING_TASK_RETRY_DELAY: ${BOOKING_TASK_RETRY_DELAY:-30s}
-      BOOKING_TASK_PROCESSING_LEASE: ${BOOKING_TASK_PROCESSING_LEASE:-${TASK_EXEC_POOL_RETRY_DELAY_S:-30s}}
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-river-park-local-internal-token-change-me}
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=20 -XX:ActiveProcessorCount=1 -XX:+UseSerialGC}
-      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
-      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: http://alloy:4318/v1/metrics
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://alloy:4318/v1/traces
-      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
-      LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOGGING_STRUCTURED_FORMAT_CONSOLE:-ecs}
+      BOOKING_SERVICE_REDIS_TIMEOUT:
+      BOOKING_CACHE_TTL:
+      BOOKING_CACHE_HOLD_TTL:
+      BOOKING_RATE_LIMIT_ENABLED:
+      BOOKING_RATE_LIMIT_WINDOW:
+      BOOKING_RATE_LIMIT_MAX_REQUESTS_PER_WINDOW:
+      BOOKING_RATE_LIMIT_MAX_CREATE_BOOKING_REQUESTS_PER_WINDOW:
+      BOOKING_MAX_TOTAL_GUESTS:
+      BOOKING_IDEMPOTENCY_TTL:
+      BOOKING_IDEMPOTENCY_MAX_KEY_LENGTH:
+      BOOKING_IDEMPOTENCY_CLEANUP_DELAY_MS:
+      BOOKING_EXTERNAL_HTTP_VIRTUAL_THREADS_ENABLED:
+      BOOKING_TASK_DISPATCHER_THREAD_POOL_SIZE:
+      BOOKING_TASK_DISPATCHER_VIRTUAL_THREADS_ENABLED:
+      BOOKING_TASK_DISPATCHER_QUEUE_CAPACITY:
+      BOOKING_EXTERNAL_HTTP_PLATFORM_THREAD_POOL_SIZE:
+      BOOKING_EXTERNAL_HTTP_PLATFORM_QUEUE_CAPACITY:
+      BOOKING_EXTERNAL_HTTP_VIRTUAL_MAX_CONCURRENCY:
+      BOOKING_DB_MAX_POOL_SIZE:
+      BOOKING_DB_MIN_IDLE:
+      BOOKING_TASK_MAX_ATTEMPTS:
+      BOOKING_TASK_RETRY_DELAY:
+      BOOKING_TASK_PROCESSING_LEASE:
+      TASK_EXEC_POOL_INTERVAL_MS:
+      TASK_EXEC_POOL_BATCH_SIZE:
+      BOOKING_HOLD_TTL:
+      BOOKING_HOLD_EXPIRATION_DELAY_MS:
+      BOOKING_CLEANUP_DELAY_MS:
+      BOOKING_CLEANUP_RETENTION_PERIOD:
+      BOOKING_REMINDERS_POLL_DELAY_MS:
+      BOOKING_HOLD_EXPIRING_WINDOW:
+      BOOKING_CHECK_IN_REMINDER_DAYS_BEFORE:
+      BOOKING_DEFAULT_CREATED_PRICE_RU:
+      BOOKING_DEFAULT_PAGE_SIZE:
+      BOOKING_DEFAULT_PAGE_NUMBER:
+      BOOKING_EVENT_SOURCE:
+      CATALOG_SERVICE_CONNECT_TIMEOUT:
+      CATALOG_SERVICE_READ_TIMEOUT:
+      USER_SERVICE_CONNECT_TIMEOUT:
+      USER_SERVICE_READ_TIMEOUT:
+      LOGGING_LEVEL_RU_HARITONENKO_BOOKINGSERVICE:
     logging:
       driver: json-file
       options:
@@ -557,38 +575,32 @@ services:
     depends_on:
       payment-postgres:
         condition: service_healthy
-      catalog-service-redis:
+      shared-redis:
         condition: service_healthy
       kafka:
         condition: service_healthy
     ports:
-      - "${PAYMENT_SERVER_PORT}:8087"
-    env_file:
-      - .env
+      - "${PAYMENT_SERVER_PORT:-8087}:8087"
     environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE}
+      <<: [*api-environment, *kafka-environment]
       PAYMENT_DB_URL: jdbc:postgresql://payment-postgres:5432/${PAYMENT_DB_NAME}
       PAYMENT_DB_USERNAME: ${PAYMENT_DB_USERNAME}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD}
-      PAYMENT_SERVER_PORT: ${PAYMENT_SERVER_PORT}
       WORK_MODE: ${WORK_MODE:-ASYNC}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
-      JWT_LIFETIME: ${JWT_LIFETIME}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      PAYMENT_BOOKING_EVENTS_GROUP_ID: ${PAYMENT_BOOKING_EVENTS_GROUP_ID:-payment-booking-events-group}
-      BOOKING_SERVICE_BASE_URL: http://booking-service:${BOOKING_SERVER_PORT}
-      NOTIFICATION_SERVICE_BASE_URL: http://notification-service:${NOTIFICATION_SERVER_PORT}
-      PAYMENT_SERVICE_REDIS_HOST: catalog-service-redis
+      PAYMENT_BOOKING_EVENTS_GROUP_ID:
+      BOOKING_SERVICE_BASE_URL: http://booking-service:8084
+      NOTIFICATION_SERVICE_BASE_URL: http://notification-service:8088
+      PAYMENT_SERVICE_REDIS_HOST: shared-redis
       PAYMENT_SERVICE_REDIS_PORT: 6379
       PAYMENT_SERVICE_REDIS_DB: 4
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-river-park-local-internal-token-change-me}
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=20 -XX:ActiveProcessorCount=1 -XX:+UseSerialGC}
-      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
-      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: http://alloy:4318/v1/metrics
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://alloy:4318/v1/traces
-      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
-      LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOGGING_STRUCTURED_FORMAT_CONSOLE:-ecs}
+      PAYMENT_SERVICE_REDIS_TIMEOUT:
+      PAYMENT_DEFAULT_PAGE_SIZE:
+      PAYMENT_DEFAULT_PAGE_NUMBER:
+      PAYMENT_EVENT_SOURCE:
+      PAYMENT_CONTACT_PHONE:
+      PAYMENT_CONTACT_COMMENT:
+      PAYMENT_DEFAULT_INSTRUCTION:
+      LOGGING_LEVEL_RU_HARITONENKO_PAYMENTSERVICE:
     logging:
       driver: json-file
       options:
@@ -605,35 +617,22 @@ services:
     depends_on:
       notification-postgres:
         condition: service_healthy
-      notification-service-redis:
-        condition: service_healthy
       kafka:
         condition: service_healthy
     ports:
-      - "${NOTIFICATION_SERVER_PORT}:8088"
-    env_file:
-      - .env
+      - "${NOTIFICATION_SERVER_PORT:-8088}:8088"
     environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE}
+      <<: [*api-environment, *kafka-environment]
       NOTIFICATION_DB_URL: jdbc:postgresql://notification-postgres:5432/${NOTIFICATION_DB_NAME}
       NOTIFICATION_DB_USERNAME: ${NOTIFICATION_DB_USERNAME}
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD}
-      NOTIFICATION_SERVER_PORT: ${NOTIFICATION_SERVER_PORT}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
-      JWT_LIFETIME: ${JWT_LIFETIME}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      NOTIFICATION_BOOKING_EVENTS_GROUP_ID: ${NOTIFICATION_BOOKING_EVENTS_GROUP_ID:-notification-booking-events-group}
-      NOTIFICATION_PAYMENT_EVENTS_GROUP_ID: ${NOTIFICATION_PAYMENT_EVENTS_GROUP_ID:-notification-payment-events-group}
-      NOTIFICATION_SERVICE_REDIS_HOST: notification-service-redis
-      NOTIFICATION_SERVICE_REDIS_PORT: 6379
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-river-park-local-internal-token-change-me}
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=20 -XX:ActiveProcessorCount=1 -XX:+UseSerialGC}
-      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
-      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: http://alloy:4318/v1/metrics
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://alloy:4318/v1/traces
-      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
-      LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOGGING_STRUCTURED_FORMAT_CONSOLE:-ecs}
+      NOTIFICATION_EVENTS_TOPIC:
+      NOTIFICATION_BOOKING_EVENTS_GROUP_ID:
+      NOTIFICATION_EVENTS_GROUP_ID:
+      NOTIFICATION_PAYMENT_EVENTS_GROUP_ID:
+      NOTIFICATION_DEFAULT_PAGE_SIZE:
+      NOTIFICATION_DEFAULT_PAGE_NUMBER:
+      LOGGING_LEVEL_RU_HARITONENKO_NOTIFICATIONSERVICE:
     logging:
       driver: json-file
       options:
@@ -652,7 +651,7 @@ services:
         condition: service_started
       catalog-service:
         condition: service_started
-      catalog-service-redis:
+      shared-redis:
         condition: service_healthy
       booking-service:
         condition: service_started
@@ -661,31 +660,23 @@ services:
       notification-service:
         condition: service_started
     ports:
-      - "${TELEGRAM_BOT_PORT}:8086"
-    env_file:
-      - .env
+      - "${TELEGRAM_BOT_PORT:-8086}:8086"
     environment:
-      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE}
-      TELEGRAM_BOT_PORT: ${TELEGRAM_BOT_PORT}
+      <<: *java-environment
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME}
       TELEGRAM_ADMIN_CONTACT: ${TELEGRAM_ADMIN_CONTACT}
-      CATALOG_SERVICE_URL: http://catalog-service:${CATALOG_SERVICE_PORT}
-      TELEGRAM_BOT_REDIS_HOST: catalog-service-redis
+      NOTIFICATION_POLL_INTERVAL_MS:
+      USER_SERVICE_URL: http://user-service:8083
+      CATALOG_SERVICE_URL: http://catalog-service:8085
+      BOOKING_SERVICE_URL: http://booking-service:8084
+      PAYMENT_SERVICE_URL: http://payment-service:8087
+      NOTIFICATION_SERVICE_URL: http://notification-service:8088
+      TELEGRAM_BOT_REDIS_HOST: shared-redis
       TELEGRAM_BOT_REDIS_PORT: 6379
       TELEGRAM_BOT_REDIS_DB: 2
-      BOOKING_SERVICE_URL: http://booking-service:${BOOKING_SERVER_PORT}
-      PAYMENT_SERVICE_URL: http://payment-service:${PAYMENT_SERVER_PORT}
-      USER_SERVICE_URL: http://user-service:${USER_SERVER_PORT}
-      NOTIFICATION_SERVICE_URL: http://notification-service:${NOTIFICATION_SERVER_PORT}
-      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-river-park-local-internal-token-change-me}
-      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=20 -XX:ActiveProcessorCount=1 -XX:+UseSerialGC}
-      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
-      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: http://alloy:4318/v1/metrics
-      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://alloy:4318/v1/traces
-      TRACING_SAMPLING_PROBABILITY: ${TRACING_SAMPLING_PROBABILITY:-0.1}
-      LOGGING_STRUCTURED_FORMAT_CONSOLE: ${LOGGING_STRUCTURED_FORMAT_CONSOLE:-ecs}
+      TELEGRAM_BOT_REDIS_TIMEOUT:
+      LOGGING_LEVEL_RU_HARITONENKO_TELEGRAMBOT:
     dns:
       - 1.1.1.1
       - 8.8.8.8
@@ -706,4 +697,3 @@ volumes:
   infra_payment_postgres_data:
   infra_notification_postgres_data:
   infra_catalog_redis_data:
-  infra_notification_redis_data:

@@ -16,11 +16,9 @@ spring:
     lazy-initialization: true
   autoconfigure:
     exclude:
-      - org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration
       - org.springframework.boot.data.redis.autoconfigure.DataRedisRepositoriesAutoConfiguration
       # Avoid lazy tracer initialization from the JVM GC notification thread during context startup.
       - org.springframework.boot.micrometer.tracing.autoconfigure.prometheus.PrometheusExemplarsAutoConfiguration
 
 jwt:
   secret-key: ${JWT_SECRET_KEY}
-  lifetime: ${JWT_LIFETIME}

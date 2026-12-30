@@ -16,7 +16,6 @@ public class AsyncBookingTaskDispatcherProperties {
     private Integer maxAttempts;
     private Duration retryDelay;
     private Duration processingLease = Duration.ofSeconds(30);
-    private Duration schedulerDelay;
     private Duration holdTtl;
     private Duration externalCallTimeout;
     private Integer initialAttempts;

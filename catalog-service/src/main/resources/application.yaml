@@ -19,8 +19,6 @@ openapi:
 
 jwt:
   secret-key: ${JWT_SECRET_KEY:river-park-local-dev-secret-key-32}
-  lifetime: ${JWT_LIFETIME:86400000}
-  refresh-lifetime: ${JWT_REFRESH_LIFETIME:2592000000}
 
 management:
   endpoints:
@@ -45,8 +43,11 @@ management:
       export:
         enabled: ${OTEL_METRICS_EXPORT_ENABLED:false}
         url: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:http://alloy:4318/v1/metrics}
+  opentelemetry:
     tracing:
-      endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://alloy:4318/v1/traces}
+      export:
+        otlp:
+          endpoint: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:http://alloy:4318/v1/traces}
 
 spring:
   application:
@@ -81,7 +82,7 @@ spring:
   data:
     redis:
       host: ${CATALOG_SERVICE_REDIS_HOST:localhost}
-      port: ${CATALOG_SERVICE_REDIS_PORT:${REDIS_CATALOG_SERVICE_PORT:6381}}
+      port: ${CATALOG_SERVICE_REDIS_PORT:6381}
       database: ${CATALOG_SERVICE_REDIS_DB:1}
       timeout: ${CATALOG_SERVICE_REDIS_TIMEOUT:2s}
 
@@ -125,4 +126,4 @@ app:
     services-ttl: ${CATEGORY_SERVICE_CACHE_SERVICES_TTL:30s}
     photos-ttl: ${CATEGORY_SERVICE_CACHE_PHOTOS_TTL:24h}
   base-dir: ${APP_BASE_DIR:./data/static}
-  public-base-url: ${CATALOG_PUBLIC_BASE_URL:http://localhost:8085}
+  public-base-url: ${CATALOG_PUBLIC_BASE_URL:http://localhost:${server.port}}

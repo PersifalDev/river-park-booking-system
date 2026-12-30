@@ -79,12 +79,8 @@ services:
     container_name: river-park-research-notification-postgres
     image: postgres:16.10
     ports: !override []
-  catalog-service-redis:
-    container_name: river-park-research-catalog-service-redis
-    image: redis:7.2.10
-    ports: !override []
-  notification-service-redis:
-    container_name: river-park-research-notification-service-redis
+  shared-redis:
+    container_name: river-park-research-shared-redis
     image: redis:7.2.10
     ports: !override []
   user-service:
@@ -92,7 +88,6 @@ services:
     container_name: river-park-research-user-service
     ports: !override
       - "127.0.0.1:18083:8083"
-    env_file: !override [".env.research.example"]
     environment: *research-http-metrics
   catalog-service:
     <<: *research-java-limits
@@ -100,19 +95,16 @@ services:
     container_name: river-park-research-catalog-service
     ports: !override
       - "127.0.0.1:18085:8085"
-    env_file: !override [".env.research.example"]
     volumes: !override []
     environment:
       <<: *research-http-metrics
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=20 -XX:ActiveProcessorCount=2 -XX:+UseSerialGC"
   booking-service:
-    cpus: "3.00"
     pids_limit: ${RESEARCH_BOOKING_PIDS_LIMIT:-512}
     container_name: river-park-research-booking-service
     ports: !override
       - "127.0.0.1:18084:8084"
       - "127.0.0.1:19084:9084"
-    env_file: !override [".env.research.example"]
     environment:
       <<: *research-http-metrics
       MANAGEMENT_SERVER_PORT: "9084"
@@ -129,7 +121,6 @@ services:
     container_name: river-park-research-payment-service
     ports: !override
       - "127.0.0.1:18087:8087"
-    env_file: !override [".env.research.example"]
     environment:
       <<: *research-http-metrics
       PAYMENT_OUTBOX_POLL_DELAY_MS: ${PAYMENT_OUTBOX_POLL_DELAY_MS:-500}
@@ -141,14 +132,12 @@ services:
     container_name: river-park-research-notification-service
     ports: !override
       - "127.0.0.1:18088:8088"
-    env_file: !override [".env.research.example"]
     environment:
       <<: *research-http-metrics
       JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=65 -XX:InitialRAMPercentage=20 -XX:ActiveProcessorCount=2 -XX:+UseSerialGC"
   telegram-bot:
     container_name: river-park-research-telegram-bot
     ports: !override []
-    env_file: !override [".env.research.example"]
 volumes:
   infra_prometheus_data:
     name: river-park-research-${RESEARCH_DATASET_ID:-pilot}-infra_prometheus_data
@@ -170,5 +159,3 @@ volumes:
     name: river-park-research-${RESEARCH_DATASET_ID:-pilot}-infra_notification_postgres_data
   infra_catalog_redis_data:
     name: river-park-research-${RESEARCH_DATASET_ID:-pilot}-infra_catalog_redis_data
-  infra_notification_redis_data:
-    name: river-park-research-${RESEARCH_DATASET_ID:-pilot}-infra_notification_redis_data

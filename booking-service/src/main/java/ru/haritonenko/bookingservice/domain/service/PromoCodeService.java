@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.haritonenko.bookingservice.cache.service.BookingCacheService;
 import ru.haritonenko.bookingservice.config.promo.BookingPromoProperties;
 import ru.haritonenko.bookingservice.domain.db.entity.BookingEntity;
 import ru.haritonenko.bookingservice.domain.db.entity.PromoCodeEntity;
@@ -25,6 +26,7 @@ public class PromoCodeService {
     private final PromoCodeRepository promoCodeRepository;
     private final BookingEntityRepository bookingRepository;
     private final BookingPromoProperties properties;
+    private final BookingCacheService cacheService;
 
     @Transactional
     public String generateForBooking(BookingEntity booking) {
@@ -82,6 +84,7 @@ public class PromoCodeService {
         booking.setHasPromo(true);
         booking.setAppliedPromoCode(promoCode);
         booking.setPromoDiscountPercent(promoCodeEntity.getDiscountPercent());
+        cacheService.bookingUpdated(booking);
 
         BigDecimal denominator = BigDecimal.valueOf(properties.getPercentDenominator());
         BigDecimal discount = denominator.subtract(BigDecimal.valueOf(promoCodeEntity.getDiscountPercent()))
@@ -120,6 +123,7 @@ public class PromoCodeService {
             booking.setHasPromo(false);
             booking.setAppliedPromoCode(null);
             booking.setPromoDiscountPercent(null);
+            cacheService.bookingUpdated(booking);
         });
     }
 }

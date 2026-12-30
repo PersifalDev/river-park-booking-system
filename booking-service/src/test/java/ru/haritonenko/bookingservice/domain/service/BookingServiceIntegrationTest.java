@@ -3,15 +3,19 @@ package ru.haritonenko.bookingservice.domain.service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.haritonenko.bookingservice.api.dto.BookingRequestDto;
+import ru.haritonenko.bookingservice.api.dto.filter.BookingPageFilter;
+import ru.haritonenko.bookingservice.cache.service.BookingCacheService;
 import ru.haritonenko.bookingservice.domain.Booking;
 import ru.haritonenko.bookingservice.domain.db.entity.BookingEntity;
 import ru.haritonenko.bookingservice.domain.db.repository.BookingEntityRepository;
 import ru.haritonenko.bookingservice.domain.db.repository.BookingIdempotencyKeyRepository;
 import ru.haritonenko.bookingservice.domain.exception.BookingNotFoundException;
 import ru.haritonenko.bookingservice.domain.exception.IllegalBookingStateException;
+import ru.haritonenko.bookingservice.domain.mapper.BookingToDomainMapper;
 import ru.haritonenko.bookingservice.domain.status.BookingStatus;
 import ru.haritonenko.bookingservice.external.client.catalog.CatalogServiceHttpClient;
 import ru.haritonenko.bookingservice.external.client.users.UserServiceHttpClient;
@@ -49,6 +53,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class BookingServiceIntegrationTest extends AbstractIntegrationTest {
+
+    @Autowired private BookingCacheService cache;
+    @Autowired private BookingToDomainMapper domainMapper;
+    @Autowired private StringRedisTemplate redis;
 
     @Autowired
     private BookingService bookingService;
@@ -149,6 +157,78 @@ class BookingServiceIntegrationTest extends AbstractIntegrationTest {
             }
             assertEquals(1000, codes.size());
         }
+    }
+
+    @Test
+    void lateReaderCannotRepopulateTheCurrentGenerationAfterConfirmation() throws Exception {
+        UUID id = bookingRepository.saveAndFlush(bookingEntity(BookingStatus.HOLD)).getId();
+        String scope = "booking-service:v2:bookingByUser:10:" + id;
+        var selected = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var oldRead = pool.submit(() -> cache.getOrLoadBooking(10L, id, () -> {
+                var snapshot = domainMapper.toDomain(bookingRepository.findById(id).orElseThrow());
+                selected.countDown();
+                try {
+                    assertTrue(release.await(15, TimeUnit.SECONDS));
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(ex);
+                }
+                return snapshot;
+            }));
+            String oldVersion;
+            try {
+                assertTrue(selected.await(10, TimeUnit.SECONDS));
+                oldVersion = redis.opsForValue().get(scope + ":version");
+                assertNotNull(oldVersion);
+                bookingService.confirmBookingByUuidAndUserId(id, 10L);
+                assertEquals(BookingStatus.CONFIRMED, bookingService.getBookingByUuidAndUserId(10L, id).status());
+            } finally {
+                release.countDown();
+            }
+            assertEquals(BookingStatus.HOLD, oldRead.get(10, TimeUnit.SECONDS).status());
+            assertTrue(redis.getExpire(scope + ":" + oldVersion, TimeUnit.MILLISECONDS) > 0);
+            assertNotEquals(oldVersion, redis.opsForValue().get(scope + ":version"));
+            Booking current = cache.getOrLoadBooking(10L, id, () -> {
+                throw new AssertionError("Expected the newer cached booking");
+            });
+            assertEquals(BookingStatus.CONFIRMED, current.status());
+        }
+    }
+
+    @Test
+    void inactiveCleanupRetainsUnrelatedDataAndRespectsRollback() {
+        var inactive = bookingRepository.saveAndFlush(bookingEntity(BookingStatus.CANCELLED));
+        var active = bookingRepository.saveAndFlush(bookingEntity(BookingStatus.CONFIRMED));
+        var other = bookingRepository.saveAndFlush(bookingEntity(BookingStatus.FAILED).toBuilder().userId(20L).build());
+        var filter = new BookingPageFilter();
+        bookingService.getBookingByUuidAndUserId(10L, inactive.getId());
+        bookingService.getAllActiveBookingsByUserId(10L, filter);
+        bookingService.getAllInactiveBookingsByUserId(10L, filter);
+        bookingService.getAllHistoryBookingsByUserId(10L, filter);
+        bookingService.getAllHistoryBookingsByUserId(20L, filter);
+        String prefix = "booking-service:v2:bookingPages:";
+        String activeVersion = redis.opsForValue().get(prefix + "10:ACTIVE:version");
+        String otherVersion = redis.opsForValue().get(prefix + "20:HISTORY:version");
+        String inactiveVersion = redis.opsForValue().get(prefix + "10:INACTIVE:version");
+        assertNotNull(activeVersion);
+        assertNotNull(otherVersion);
+        assertNotNull(inactiveVersion);
+
+        transactionTemplate.executeWithoutResult(status -> {
+            assertEquals(1, bookingService.deleteInactiveBookingsByUserId(10L));
+            status.setRollbackOnly();
+        });
+        assertEquals(inactiveVersion, redis.opsForValue().get(prefix + "10:INACTIVE:version"));
+        assertEquals(1, bookingService.deleteInactiveBookingsByUserId(10L));
+        assertThrows(BookingNotFoundException.class, () -> bookingService.getBookingByUuidAndUserId(10L, inactive.getId()));
+        assertTrue(bookingService.getAllInactiveBookingsByUserId(10L, filter).isEmpty());
+        assertEquals(active.getId(), bookingService.getAllHistoryBookingsByUserId(10L, filter).getContent().getFirst().id());
+        assertEquals(1, bookingService.getAllHistoryBookingsByUserId(10L, filter).getTotalElements());
+        assertTrue(bookingRepository.existsById(other.getId()));
+        assertEquals(activeVersion, redis.opsForValue().get(prefix + "10:ACTIVE:version"));
+        assertEquals(otherVersion, redis.opsForValue().get(prefix + "20:HISTORY:version"));
     }
 
     @Test

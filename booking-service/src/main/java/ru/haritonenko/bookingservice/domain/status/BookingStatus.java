@@ -4,6 +4,8 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import ru.haritonenko.commonlibs.utils.EnumUtils;
 
+import java.util.List;
+
 public enum BookingStatus implements EnumUtils.IntEnum, EnumUtils.StringEnum{
 
     CREATED(1, "CREATED"),
@@ -12,6 +14,9 @@ public enum BookingStatus implements EnumUtils.IntEnum, EnumUtils.StringEnum{
     CANCELLED(4, "CANCELLED"),
     FAILED(5, "FAILED"),
     EXPIRED(6, "EXPIRED");
+
+    public static final List<BookingStatus> ACTIVE_STATUSES = List.of(HOLD, CONFIRMED);
+    public static final List<BookingStatus> INACTIVE_STATUSES = List.of(CANCELLED, EXPIRED, FAILED);
 
     private final int code;
     private final String value;
@@ -24,10 +29,6 @@ public enum BookingStatus implements EnumUtils.IntEnum, EnumUtils.StringEnum{
     @JsonCreator
     public static BookingStatus fromStringValue(String value) {
         return EnumUtils.fromValue(BookingStatus.class, value);
-    }
-
-    public static BookingStatus fromCode(int code) {
-        return EnumUtils.fromCode(BookingStatus.class, code);
     }
 
     @Override

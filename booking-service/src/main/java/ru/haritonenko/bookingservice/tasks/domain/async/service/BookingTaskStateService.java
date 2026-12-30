@@ -68,7 +68,7 @@ public class BookingTaskStateService {
         eventDeliveryService.submitTerminalFailureForDelivery(
                 eventFactory.bookingEvent(savedBooking, BookingEventType.BOOKING_FAILED));
         log.info("Booking status was updated to {} after starting marking: bookingId={}", booking.getStatus(), bookingId);
-        evictBookingCaches(booking);
+        cacheService.bookingChanged(booking, BookingStatus.CREATED);
     }
 
     @Transactional
@@ -79,7 +79,7 @@ public class BookingTaskStateService {
         booking.setPriceAmount(priceAmount);
         bookingRepository.save(booking);
         log.info("Booking price was updated: bookingId={}, priceAmount={}", bookingId, priceAmount);
-        evictBookingCaches(booking);
+        cacheService.bookingUpdated(booking);
     }
 
     @Transactional
@@ -100,12 +100,7 @@ public class BookingTaskStateService {
         log.info("Submitting booking hold event: eventType={}", BookingEventType.BOOKING_HOLD_CREATED);
         eventDeliveryService.submitForDelivery(eventFactory.bookingEvent(savedBooking, BookingEventType.BOOKING_HOLD_CREATED));
         log.info("Booking status was updated to {} after starting holding: bookingId={}", booking.getStatus(), bookingId);
-        evictBookingCaches(booking);
-    }
-
-    private void evictBookingCaches(BookingEntity booking) {
-        cacheService.evictBookingByUser(booking.getUserId(), booking.getId());
-        cacheService.evictUserPages(booking.getUserId());
+        cacheService.bookingChanged(booking, BookingStatus.CREATED);
     }
 
     private void requireCreated(BookingEntity booking) {

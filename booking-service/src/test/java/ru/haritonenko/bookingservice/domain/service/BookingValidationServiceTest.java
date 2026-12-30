@@ -6,6 +6,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.haritonenko.bookingservice.api.dto.BookingRequestDto;
+import ru.haritonenko.bookingservice.domain.category.RoomCategoryHttpClientProvider;
 import ru.haritonenko.bookingservice.external.client.catalog.CatalogServiceHttpClient;
 import ru.haritonenko.commonlibs.dto.category.RoomCategoryResponseDto;
 import ru.haritonenko.commonlibs.dto.category.type.RoomType;
@@ -31,20 +32,21 @@ class BookingValidationServiceTest {
     private PromoCodeService promoCodeService;
 
     @InjectMocks
+    private RoomCategoryHttpClientProvider roomCategoryProvider;
+
+    @InjectMocks
     private BookingValidationService bookingValidationService;
 
     @Test
     void shouldValidateCorrectRequest() {
-        when(catalogServiceHttpClient.getRoomCategoryById(1L)).thenReturn(room(2));
-
-        assertDoesNotThrow(() -> bookingValidationService.validateBookingRequest(request(1L, 2, null), 10L));
+        assertDoesNotThrow(() -> bookingValidationService.validateBookingRequest(request(1L, 2, null), room(2), 10L));
     }
 
     @Test
     void shouldRejectNullCategoryId() {
         assertThrows(
                 CategoryIllegalArgumentException.class,
-                () -> bookingValidationService.validateBookingRequest(request(null, 2, null), 10L)
+                () -> bookingValidationService.validateBookingRequest(request(null, 2, null), room(2), 10L)
         );
     }
 
@@ -52,7 +54,7 @@ class BookingValidationServiceTest {
     void shouldRejectNullUserId() {
         assertThrows(
                 UserIllegalArgumentException.class,
-                () -> bookingValidationService.validateBookingRequest(request(1L, 2, null), null)
+                () -> bookingValidationService.validateBookingRequest(request(1L, 2, null), room(2), null)
         );
     }
 
@@ -62,17 +64,15 @@ class BookingValidationServiceTest {
 
         assertThrows(
                 RoomCategoryNotFoundException.class,
-                () -> bookingValidationService.validateBookingRequest(request(1L, 2, null), 10L)
+                () -> roomCategoryProvider.getRequiredCategory(1L)
         );
     }
 
     @Test
     void shouldRejectTooManyGuests() {
-        when(catalogServiceHttpClient.getRoomCategoryById(1L)).thenReturn(room(2));
-
         assertThrows(
                 BookingGuestsOverloadedException.class,
-                () -> bookingValidationService.validateBookingRequest(request(1L, 3, null), 10L)
+                () -> bookingValidationService.validateBookingRequest(request(1L, 3, null), room(2), 10L)
         );
     }
 

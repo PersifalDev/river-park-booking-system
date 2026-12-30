@@ -2,6 +2,7 @@ package ru.haritonenko.bookingservice.domain.service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import ru.haritonenko.bookingservice.cache.service.BookingCacheService;
 import ru.haritonenko.bookingservice.config.promo.BookingPromoProperties;
 import ru.haritonenko.bookingservice.domain.db.entity.BookingEntity;
 import ru.haritonenko.bookingservice.domain.db.entity.PromoCodeEntity;
@@ -30,7 +31,8 @@ class PromoCodeServiceTest {
     private final BookingEntityRepository bookingRepository = mock(BookingEntityRepository.class);
     private final BookingPromoProperties properties = new BookingPromoProperties();
 
-    private final PromoCodeService service = new PromoCodeService(promoCodeRepository, bookingRepository, properties);
+    private final BookingCacheService cache = mock(BookingCacheService.class);
+    private final PromoCodeService service = new PromoCodeService(promoCodeRepository, bookingRepository, properties, cache);
 
     @BeforeEach
     void setUp() {
@@ -88,6 +90,7 @@ class PromoCodeServiceTest {
         assertTrue(booking.getHasPromo());
         assertEquals("RP-TEST", booking.getAppliedPromoCode());
         assertEquals(15, booking.getPromoDiscountPercent());
+        verify(cache).bookingUpdated(booking);
     }
 
     @Test
@@ -107,6 +110,7 @@ class PromoCodeServiceTest {
         assertFalse(booking.getHasPromo());
         assertEquals(null, booking.getAppliedPromoCode());
         assertEquals(null, booking.getPromoDiscountPercent());
+        verify(cache).bookingUpdated(booking);
     }
 
     @Test

@@ -10,7 +10,7 @@ import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestClient;
-import ru.haritonenko.bookingservice.cache.config.BookingCacheProperties;
+import ru.haritonenko.bookingservice.cache.config.props.BookingCacheProperties;
 import ru.haritonenko.bookingservice.config.cancellation.BookingCancellationProperties;
 import ru.haritonenko.bookingservice.config.code.BookingCodeProperties;
 import ru.haritonenko.bookingservice.config.idempotency.BookingIdempotencyProperties;

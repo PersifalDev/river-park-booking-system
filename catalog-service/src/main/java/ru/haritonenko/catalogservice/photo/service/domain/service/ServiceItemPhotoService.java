@@ -5,9 +5,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
-import ru.haritonenko.catalogservice.config.properties.cache.CacheProperties;
+import ru.haritonenko.catalogservice.category.cache.config.props.RoomCategoryCacheProperties;
 import ru.haritonenko.catalogservice.photo.category.domain.exception.InvalidPathException;
-import ru.haritonenko.catalogservice.photo.category.domain.exception.PhotoNotFoundException;
 import ru.haritonenko.catalogservice.photo.service.domain.ServiceItemPhoto;
 import ru.haritonenko.catalogservice.photo.service.domain.db.repository.ServiceItemPhotoEntityRepository;
 import ru.haritonenko.catalogservice.photo.service.domain.exception.ServiceItemPhotoNotFoundException;
@@ -27,7 +26,7 @@ public class ServiceItemPhotoService {
     private final ServiceItemPhotoEntityToDomainMapper mapper;
     private final ServiceItemPhotoLoader loader;
     private final RedisTemplate<String, ServiceItemPhoto> redisTemplate;
-    private final CacheProperties cacheProperties;
+    private final RoomCategoryCacheProperties roomCategoryCacheProperties;
 
     public ServiceItemPhoto getByServiceItemId(Long serviceItemId) {
         if (serviceItemId == null) {
@@ -55,7 +54,7 @@ public class ServiceItemPhotoService {
 
         try {
             log.info("Saving photo for service item with id={} in cache", serviceItemId);
-            redisTemplate.opsForValue().set(key, validatedPhoto, cacheProperties.photosTtl());
+            redisTemplate.opsForValue().set(key, validatedPhoto, roomCategoryCacheProperties.photosTtl());
         } catch (RedisConnectionFailureException exception) {
             log.warn("Redis unavailable during service photo write, key={}", key, exception);
         }

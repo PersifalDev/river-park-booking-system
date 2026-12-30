@@ -25,6 +25,8 @@ public class BookingIdempotencyService {
     private final BookingIdempotencyKeyRepository repository;
     private final BookingIdempotencyProperties properties;
 
+    private static final String SHA256 = "SHA-256";
+
     public BookingIdempotencyService(
             BookingIdempotencyKeyRepository repository,
             BookingIdempotencyProperties properties
@@ -34,13 +36,16 @@ public class BookingIdempotencyService {
     }
 
     public Optional<BookingIdempotencyKeyEntity> findExisting(Long userId, String idempotencyKey, String requestHash) {
+        log.info("Searching for existed booking idempotency key for user={}", userId);
         String normalizedKey = normalize(idempotencyKey);
         if (normalizedKey == null) {
+            log.warn("Normalized idempotency key is null");
             return Optional.empty();
         }
         return repository.findByUserIdAndIdempotencyKeyAndExpiresAtAfter(userId, normalizedKey, OffsetDateTime.now())
                 .map(existing -> {
                     if (!existing.getRequestHash().equals(requestHash)) {
+                        log.warn("Idempotency key has old value");
                         throw new BookingIdempotencyConflictException("Idempotency key was already used with another request");
                     }
                     return existing;
@@ -67,6 +72,7 @@ public class BookingIdempotencyService {
     @Scheduled(fixedDelayString = "${app.booking.idempotency.cleanup-delay-ms:3600000}")
     @Transactional
     public void deleteExpiredKeys() {
+        log.info("Executing cleanup in thread: {}", Thread.currentThread().getName());
         long deleted = repository.deleteByExpiresAtLessThanEqual(OffsetDateTime.now());
         if (deleted > 0) {
             log.info("Expired booking idempotency keys deleted: count={}", deleted);
@@ -74,6 +80,7 @@ public class BookingIdempotencyService {
     }
 
     public String hash(BookingRequestDto request) {
+        log.info("Creating hash");
         String canonical = "%s|%s|%s|%s|%s|%s|%s|%s".formatted(
                 request.categoryId(),
                 request.checkInDate(),
@@ -85,10 +92,11 @@ public class BookingIdempotencyService {
                 normalizePromo(request.promoCode())
         );
         try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            MessageDigest digest = MessageDigest.getInstance(SHA256);
             return HexFormat.of().formatHex(digest.digest(canonical.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException ex) {
-            throw new IllegalStateException("SHA-256 is not available", ex);
+            log.error("Error while using SHA-256", ex);
+            throw new IllegalStateException(SHA256 +" is not available", ex);
         }
     }
 
@@ -101,11 +109,13 @@ public class BookingIdempotencyService {
     }
 
     private String normalize(String idempotencyKey) {
+        log.info("Normalizing idempotency key {}", idempotencyKey);
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             return null;
         }
         String normalized = idempotencyKey.trim();
         if (normalized.length() > properties.getMaxKeyLength()) {
+            log.info("Normalized idempotency key is too large: {}", normalized);
             throw new BookingIdempotencyConflictException("Idempotency key is too long");
         }
         return normalized;
